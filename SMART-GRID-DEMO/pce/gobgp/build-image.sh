@@ -9,6 +9,7 @@ GO_VERSION="${GO_VERSION:-1.27.4}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CACHE="${HOME}/.cache/smartgrid-pce"; mkdir -p "$CACHE"
 case "$(uname -m)" in x86_64|amd64) ARCH=amd64;; aarch64|arm64) ARCH=arm64;; *) echo "arch non supportata"; exit 1;; esac
+unset GOROOT   # in un devcontainer/Codespace punta al Go di sistema e si mescolerebbe con la versione scaricata qui
 GO="$(command -v go || true)"
 if [[ -z "$GO" ]] || [[ "$("$GO" env GOVERSION 2>/dev/null)" != "go$GO_VERSION" ]]; then
     D="$CACHE/go$GO_VERSION"

@@ -24,6 +24,7 @@ done
 mkdir -p "$WORK/src/cmd/pce-bridge" && cp "$HERE/../bridge/main.go" "$WORK/src/cmd/pce-bridge/"   # sidecar REST/SSE (Fase 3)
 NEED="$(awk '/^go /{print $2; exit}' "$WORK/src/go.mod")"
 
+unset GOROOT   # in un devcontainer/Codespace punta al Go di sistema e si mescolerebbe con la versione scaricata qui
 GO="$(command -v go || true)"
 if [[ -z "$GO" ]] || [[ "$("$GO" env GOVERSION 2>/dev/null)" != "go$NEED" ]]; then
     GOROOT_DIR="$CACHE/go$NEED"
