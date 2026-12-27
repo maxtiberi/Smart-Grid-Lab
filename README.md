@@ -8,6 +8,8 @@ _Aggiornato al 10 dicembre 2026._
 
 **Per partire:** `./lab.sh` (menu per scegliere e avviare il lab standard, con PCE o con PCE + servizi L2; vedi [§10](#10-avvio-arresto-ripristino)).
 
+**Vuoi farlo girare su un server cloud e aprirlo dal web?** Segui la guida [Il laboratorio su un server cloud](cloud/README.md): installazione, accesso in HTTPS con password e costi.
+
 ## Scopo del laboratorio
 
 Il laboratorio serve a **capire come funziona una Smart Grid**: quali sono i suoi elementi, come dialogano tra loro e perché una **rete IP/MPLS** è il mezzo che trasporta i loro **flussi di segnalazione e di controllo**. Non è una rete elettrica vera: la parte elettrica è simulata nella dashboard. La parte di telecomunicazione invece è reale: router Nokia SR OS, protocolli di rete e protocolli industriali sono quelli che si usano sul campo.
@@ -408,6 +410,8 @@ Gli stessi comandi senza menu, utili negli script:
 - Riusa gli script del progetto (`SMART-GRID-DEMO/pce/pce-up.sh`, `pce-down.sh`, `SmartGrid-Nokia-Dashboard/services.js`): i messaggi che stampano durante l'avvio sono in italiano.
 
 ### Indirizzo dei web server (installazione su un server remoto)
+
+Per un server con indirizzo pubblico segui la [guida per il cloud](cloud/README.md): le pagine non hanno password e non vanno esposte direttamente su Internet.
 
 La dashboard (porta 3000) e la Home / Agentic IP Lab (porta 3100) devono ascoltare su un indirizzo che i client possono raggiungere. **Alla prima esecuzione interattiva** `start-all.sh` elenca gli IP del server (escluse le interfacce interne di Docker e containerlab) e chiede quale usare:
 

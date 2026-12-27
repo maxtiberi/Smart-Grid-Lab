@@ -8,6 +8,8 @@ _Updated on 10 December 2026._
 
 **Getting started:** `./lab.sh` (a menu to choose and start the standard lab, the lab with PCE, or the lab with PCE + L2 services; see [§10](#10-start-stop-recovery)).
 
+**Want to run it on a cloud server and open it from the web?** Follow the guide [Running the lab on a cloud server](cloud/README.en.md): installation, password-protected HTTPS access and costs.
+
 ## Purpose of the lab
 
 The lab is meant to **explain how a Smart Grid works**: what its elements are, how they talk to each other, and why an **IP/MPLS network** is the medium that carries their **signalling and control flows**. It is not a real power grid: the electrical part is simulated in the dashboard. The telecommunication part, on the other hand, is real: Nokia SR OS routers, network protocols and industrial protocols are the ones used in the field.
@@ -411,6 +413,8 @@ The same commands without the menu, useful in scripts:
 
 ### Web server address (installation on a remote server)
 
+For a server with a public address, follow the [cloud guide](cloud/README.en.md): the pages have no password and must not be exposed directly to the Internet.
+
 The dashboard (port 3000) and the Home / Agentic IP Lab (port 3100) must listen on an address the clients can reach. **On the first interactive run** `start-all.sh` lists the server's IPs (excluding Docker's and containerlab's internal interfaces) and asks which one to use (the prompt is in Italian):
 
 ```
@@ -518,7 +522,7 @@ SMART-GRID-LAB/
 │   ├── pce/                           PCE variant: build.py (generates network.pce.yaml), Pola, GoBGP, pce-bridge
 │   ├── clab-Smart-Grid/               lab state: saved configs, ansible/nornir inventories
 │   └── network.drawio, *.svg          topology diagrams
-├── cloud/                             the lab on a cloud server: installa-server.sh, accesso-web.sh (HTTPS and password) and guide (Italian)
+├── cloud/                             the lab on a cloud server: installa-server.sh, accesso-web.sh (HTTPS and password) and guide
 ├── requirements.txt                   Python packages of the lab (§10, "Requirements")
 ├── .env.example                       template of .env: LAB_BIND, web server address
 ├── lab.sh                             guided start: chooses and starts the lab (standard / PCE / PCE + L2 services)

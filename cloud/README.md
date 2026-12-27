@@ -1,10 +1,12 @@
 # Il laboratorio su un server cloud
 
+**Italiano** · [English](README.en.md)
+
 Tutto il laboratorio gira **sul server**, pagine web comprese. Sul tuo computer non serve scaricare il progetto: bastano il Terminale e il browser.
 
 Le pagine non hanno una password propria e possono modificare i router, quindi non vanno esposte così come sono. Ci sono due modi sicuri per aprirle (passo 5): in HTTPS con password, oppure con un tunnel SSH.
 
-**Non caricare mai su GitHub** `srsim.tar.xz` e `license.txt`: sono di Nokia e il repository è pubblico. Si copiano direttamente sul server.
+Servono un'immagine Nokia SR-SIM (25.10.R1) e una licenza **tue**: nel repository non ci sono. **Non caricare mai su GitHub** `srsim.tar.xz` e `license.txt`: si copiano direttamente sul server.
 
 Nei comandi, `IP` è l'indirizzo pubblico del server.
 
@@ -27,11 +29,11 @@ Alla fine compare «Programmi pronti», con l'avviso che mancano immagine e lice
 
 ## 3. Copia immagine e licenza (sul tuo computer)
 
-In un'altra finestra del Terminale, dalla cartella del progetto:
+In un'altra finestra del Terminale, dalla cartella che contiene i due file:
 
 ```bash
 scp srsim.tar.xz root@IP:Smart-Grid-Lab/
-scp SMART-GRID-DEMO/license.txt root@IP:Smart-Grid-Lab/SMART-GRID-DEMO/
+scp license.txt root@IP:Smart-Grid-Lab/SMART-GRID-DEMO/
 ```
 
 ## 4. Avvia il lab e le pagine (sul server)
@@ -41,8 +43,8 @@ scp SMART-GRID-DEMO/license.txt root@IP:Smart-Grid-Lab/SMART-GRID-DEMO/
 ```bash
 tmux
 cd ~/Smart-Grid-Lab
-docker load -i srsim.tar.xz
-./lab.sh pce-services    # con PCE e servizi L2; oppure: ./lab.sh standard, ./lab.sh pce
+docker load -i srsim.tar.xz    # l'immagine deve chiamarsi localhost/nokia/srsim:25.10.R1 (altrimenti: docker tag)
+./lab.sh pce-services          # con PCE e servizi L2; oppure: ./lab.sh standard, ./lab.sh pce
 bash start-all.sh --host 127.0.0.1 --no-open
 ```
 
@@ -60,7 +62,7 @@ bash cloud/accesso-web.sh                    # senza un dominio tuo: usa <IP>.ss
 bash cloud/accesso-web.sh lab.example.com    # in alternativa, con un dominio tuo
 ```
 
-Lo script chiede una password e alla fine mostra l'indirizzo da aprire. Installa [Caddy](https://caddyserver.com), che ottiene e rinnova i certificati, e apre le porte 80 e 443; tutte le altre restano chiuse, tranne SSH.
+Lo script chiede una password (almeno 12 caratteri; con Invio ne crea una) e alla fine mostra l'indirizzo da aprire. Installa [Caddy](https://caddyserver.com), che ottiene e rinnova i certificati, e apre le porte 80 e 443; tutte le altre restano chiuse, tranne SSH.
 
 - **Con un dominio tuo** servono prima due record DNS di tipo A verso l'IP del server: `lab.example.com` e `*.lab.example.com`.
 - **Senza dominio** si usa [sslip.io](https://sslip.io), un servizio DNS gratuito di terzi. Va bene per le prove; se il certificato non arriva perché il servizio ha raggiunto i limiti di Let's Encrypt, usa un dominio tuo.
@@ -82,7 +84,7 @@ Il comando non mostra nulla: lascia aperta la finestra. Nel browser apri:
 
 Qui `localhost` è l'ingresso del tunnel: rispondono le pagine del server. Se compare «Address already in use», è ancora acceso il lab sul computer o un altro tunnel.
 
-La RTU fisica (Arduino UNO Q) non è collegabile al server: il suo ponte passa dal Mac.
+La RTU fisica (Arduino UNO Q) non è collegabile al server: il suo ponte passa dal Mac. Sul server si usa la RTU virtuale.
 
 ## 6. Alla fine, elimina il server
 
