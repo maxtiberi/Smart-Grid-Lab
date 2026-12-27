@@ -515,6 +515,7 @@ SMART-GRID-LAB/
 │   ├── pce/                           variante con PCE: build.py (genera network.pce.yaml), Pola, GoBGP, pce-bridge
 │   ├── clab-Smart-Grid/               stato del lab: config salvate, inventari ansible/nornir
 │   └── network.drawio, *.svg          diagrammi della topologia
+├── cloud/                             il lab su un server cloud: installa-server.sh e guida
 ├── requirements.txt                   pacchetti Python del lab (§10, «Requisiti»)
 ├── .env.example                       modello di .env: LAB_BIND, indirizzo dei web server
 ├── lab.sh                             avvio guidato: sceglie e avvia il lab (standard / PCE / PCE + servizi L2)
