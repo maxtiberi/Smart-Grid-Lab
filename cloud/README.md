@@ -1,41 +1,85 @@
 # Il laboratorio su un server cloud
 
-Serve un server **x86_64** con Ubuntu 24.04, 8 CPU e 32 GB di RAM (SR-SIM non si avvia su ARM). Le pagine si aprono dal tuo computer con un tunnel SSH: il lab non ha password robuste e non va esposto su Internet.
+Tutto il laboratorio gira **sul server**, pagine web comprese. Sul tuo computer servono solo il Terminale e il browser: `localhost` è l'ingresso di un tunnel SSH che porta al server. Le pagine non hanno password e possono modificare i router, quindi non vanno esposte su Internet.
 
 **Non caricare mai su GitHub** `srsim.tar.xz` e `license.txt`: sono di Nokia e il repository è pubblico. Si copiano direttamente sul server.
 
-`IP` è l'indirizzo del server. I comandi «sul computer» si lanciano dalla cartella del progetto.
+Nei comandi, `IP` è l'indirizzo pubblico del server.
 
-1. Sul server (`ssh root@IP`):
-   ```bash
-   git clone -b pagina-servizi https://github.com/maxtiberi/Smart-Grid-Lab.git
-   cd Smart-Grid-Lab
-   bash cloud/installa-server.sh
-   ```
-2. Sul computer, copia immagine e licenza:
-   ```bash
-   scp srsim.tar.xz root@IP:Smart-Grid-Lab/
-   scp SMART-GRID-DEMO/license.txt root@IP:Smart-Grid-Lab/SMART-GRID-DEMO/
-   ```
-3. Sul server, avvia il lab. `tmux` lo fa proseguire se la connessione cade (per rientrare: `tmux attach`):
-   ```bash
-   tmux
-   docker load -i srsim.tar.xz
-   ./lab.sh standard        # oppure: ./lab.sh pce
-   ```
-4. Sul computer, apri il tunnel e avvia le pagine, lasciando aperta la finestra:
-   ```bash
-   ssh -t -L 3000:localhost:3000 -L 3100:localhost:3100 -L 3001:localhost:3001 -L 9090:localhost:9090 root@IP \
-       "cd Smart-Grid-Lab && bash start-all.sh --host 127.0.0.1 --no-open"
-   ```
-   Poi apri <http://localhost:3100> (Home) o <http://localhost:3000> (dashboard). Le porte devono essere libere: ferma prima il lab sul computer.
+## 1. Crea il server
+
+- **Sistema:** Ubuntu **24.04**. Lo script si ferma sulle altre versioni; su Hetzner, se hai scelto quella sbagliata, usa la scheda «Rebuild» del server (cancella il disco).
+- **Macchina:** processore **x86_64**, 8 CPU e 32 GB di RAM. SR-SIM non si avvia su ARM. Con 16 GB, in un Codespace da 4 core, tre router su sette si sono spenti.
+- **Chiave SSH:** seleziona la tua alla creazione del server. Aggiunta dopo nella console, non viene copiata sul server e al login ti viene chiesta la password.
+
+## 2. Installa i programmi (sul server)
+
+```bash
+ssh root@IP          # questo dal tuo computer: da qui in poi il prompt inizia con root@
+git clone -b pagina-servizi https://github.com/maxtiberi/Smart-Grid-Lab.git
+cd Smart-Grid-Lab
+bash cloud/installa-server.sh
+```
+
+Alla fine compare «Programmi pronti», con l'avviso che mancano immagine e licenza.
+
+## 3. Copia immagine e licenza (sul tuo computer)
+
+In un'altra finestra del Terminale, dalla cartella del progetto:
+
+```bash
+scp srsim.tar.xz root@IP:Smart-Grid-Lab/
+scp SMART-GRID-DEMO/license.txt root@IP:Smart-Grid-Lab/SMART-GRID-DEMO/
+```
+
+## 4. Avvia il lab e le pagine (sul server)
+
+`tmux` fa proseguire tutto anche se la connessione cade o chiudi il computer; per rientrare: `tmux attach`.
+
+```bash
+tmux
+cd ~/Smart-Grid-Lab
+docker load -i srsim.tar.xz
+./lab.sh pce-services    # con PCE e servizi L2; oppure: ./lab.sh standard, ./lab.sh pce
+bash start-all.sh --host 127.0.0.1 --no-open
+```
+
+`lab.sh` avvia solo il laboratorio, `start-all.sh` le pagine web: lascialo in esecuzione.
+
+## 5. Apri le pagine (sul tuo computer)
+
+```bash
+ssh -N -L 3000:localhost:3000 -L 3100:localhost:3100 -L 3001:localhost:3001 -L 9090:localhost:9090 root@IP
+```
+
+Il comando non mostra nulla: lascia aperta la finestra. Nel browser apri:
+
+- <http://localhost:3100>: Home
+- <http://localhost:3000>: dashboard, con `/pce.html` e `/services.html`
+
+Se compare «Address already in use», è ancora acceso il lab sul computer o un altro tunnel.
 
 La RTU fisica (Arduino UNO Q) non è collegabile al server: il suo ponte passa dal Mac.
+
+## 6. Alla fine, elimina il server
+
+Su Hetzner un server spento si paga ancora: per fermare i costi va **eliminato**, e con il server si perde tutto. Se hai modifiche da tenere, salvale sui router con `admin save` e copiale sul tuo computer:
+
+```bash
+ssh root@IP "cd Smart-Grid-Lab/SMART-GRID-DEMO && tar czf - clab-Smart-Grid/*/A/config/cf3/config.cfg" > config-router.tgz
+scp -r root@IP:Smart-Grid-Lab/services services-server
+```
+
+Poi controlla che nel progetto non restino IP, volumi o snapshot a pagamento.
+
+## Problemi comuni
+
+| Messaggio | Che cosa fare |
+|---|---|
+| `Enter passphrase for key` | È la frase della tua chiave SSH, non una password del server |
+| `root@IP's password:` | Il server non ha la tua chiave: ricrealo selezionandola |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | Normale se hai appena ricreato o reinstallato il server: `ssh-keygen -R IP` |
 
 ## Cosa fa `installa-server.sh`
 
 Installa Docker, containerlab, Node.js, gnmic e gli altri programmi, con versioni fissate e controllo SHA-256 per quelli scaricati fuori da Ubuntu. Con il servizio `smartgrid-firewall` blocca le connessioni TCP in ingresso tranne SSH sulla porta 22: serve perché il lab pubblica Grafana, Prometheus, gnmic e il gNMI dei router su tutte le interfacce, e Docker scavalca `ufw`.
-
-## Alla fine
-
-Su Hetzner un server spento si paga ancora: per fermare i costi va **eliminato**. Prima salva le configurazioni dei router che vuoi tenere, perché con il server si perde tutto.
