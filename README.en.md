@@ -10,6 +10,18 @@ _Updated on 10 December 2026._
 
 **Want to run it on a cloud server and open it from the web?** Follow the guide [Running the lab on a cloud server](cloud/README.en.md): installation, password-protected HTTPS access and costs.
 
+## What it looks like
+
+**Smart Grid Dashboard** (port 3000): the simulated power grid and, in the top bar, the state of the teleprotection, the MPLS network and SCADA.
+
+![Smart Grid Dashboard: four power plants, substation, distribution and city, with the status bar at the top](docs/immagini/dashboard.png)
+
+**Project Home** (port 3100), in Italian and English: it links to all the pages.
+
+![Project Home in English, with its four sections: understand, observe, act, create](docs/immagini/home-en.png)
+
+_Demonstration images, taken without the lab running: in the dashboard, the router, GOOSE and SCADA states are sample values._
+
 ## Purpose of the lab
 
 The lab is meant to **explain how a Smart Grid works**: what its elements are, how they talk to each other, and why an **IP/MPLS network** is the medium that carries their **signalling and control flows**. It is not a real power grid: the electrical part is simulated in the dashboard. The telecommunication part, on the other hand, is real: Nokia SR OS routers, network protocols and industrial protocols are the ones used in the field.

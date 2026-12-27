@@ -10,6 +10,18 @@ _Aggiornato al 10 dicembre 2026._
 
 **Vuoi farlo girare su un server cloud e aprirlo dal web?** Segui la guida [Il laboratorio su un server cloud](cloud/README.md): installazione, accesso in HTTPS con password e costi.
 
+## Come si presenta
+
+**Smart Grid Dashboard** (porta 3000): la rete elettrica simulata e, nella barra in alto, lo stato di teleprotezione, rete MPLS e SCADA. L'interfaccia è in inglese.
+
+![Smart Grid Dashboard: quattro centrali, sottostazione, distribuzione e città, con la barra di stato in alto](docs/immagini/dashboard.png)
+
+**Home del progetto** (porta 3100), in italiano e in inglese: da qui si raggiungono tutte le pagine.
+
+![Home del progetto in italiano, con le quattro sezioni: capire, osservare, agire, creare](docs/immagini/home-it.png)
+
+_Immagini dimostrative, riprese senza il laboratorio acceso: nella dashboard gli stati di router, GOOSE e SCADA sono valori di esempio._
+
 ## Scopo del laboratorio
 
 Il laboratorio serve a **capire come funziona una Smart Grid**: quali sono i suoi elementi, come dialogano tra loro e perché una **rete IP/MPLS** è il mezzo che trasporta i loro **flussi di segnalazione e di controllo**. Non è una rete elettrica vera: la parte elettrica è simulata nella dashboard. La parte di telecomunicazione invece è reale: router Nokia SR OS, protocolli di rete e protocolli industriali sono quelli che si usano sul campo.
