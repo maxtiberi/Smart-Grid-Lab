@@ -33,26 +33,34 @@ scarica() {   # scarica URL SHA256 FILE
 
 # ── Protezione: dall'esterno si entra solo in SSH ───────────────────────────
 # Il lab pubblica su tutte le interfacce Grafana, Prometheus, gnmic e il gNMI dei router. Docker scavalca ufw, quindi il
-# blocco sta nella tabella «raw», prima delle regole di Docker. Alle pagine si arriva con un tunnel SSH.
-say "Blocco le connessioni in ingresso tranne SSH (porta 22)"
+# blocco sta nella tabella «raw», prima delle regole di Docker. Alle pagine si arriva con un tunnel SSH, oppure in HTTPS
+# con password dopo cloud/accesso-web.sh, che apre anche le porte 80 e 443.
+say "Blocco le connessioni in ingresso tranne SSH (e HTTPS, se è attivo l'accesso web)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq iptables iproute2 >/dev/null
 cat >/usr/local/sbin/smartgrid-firewall <<'FW'
 #!/bin/sh
 # Installato da cloud/installa-server.sh del laboratorio Smart Grid.
+# Porte TCP aperte dall'esterno: 22, più 80 e 443 se è attivo l'accesso web (cloud/accesso-web.sh).
+PORTE=22
+[ -r /etc/default/smartgrid-firewall ] && . /etc/default/smartgrid-firewall
 IF=$(ip -4 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
 [ -n "$IF" ] || { echo "interfaccia di rete non trovata" >&2; exit 1; }
 for ipt in iptables ip6tables; do
-    set -- PREROUTING -i "$IF" -p tcp --syn ! --dport 22 -j DROP
-    $ipt -w -t raw -C "$@" 2>/dev/null || $ipt -w -t raw -A "$@" || exit 1
+    # la catena si sostituisce in un colpo solo: nessun istante senza protezione
+    printf '*raw\n:SMARTGRID - [0:0]\n-A SMARTGRID -i %s -p tcp --syn -m multiport ! --dports %s -j DROP\nCOMMIT\n' "$IF" "$PORTE" |
+        $ipt-restore -w --noflush || exit 1
+    $ipt -w -t raw -C PREROUTING -j SMARTGRID 2>/dev/null || $ipt -w -t raw -A PREROUTING -j SMARTGRID || exit 1
+    # regola delle versioni precedenti di questo script
+    $ipt -w -t raw -D PREROUTING -i "$IF" -p tcp --syn ! --dport 22 -j DROP 2>/dev/null || true
 done
 FW
 chmod 755 /usr/local/sbin/smartgrid-firewall
 if [[ -d /run/systemd/system ]]; then
     cat >/etc/systemd/system/smartgrid-firewall.service <<'UNIT'
 [Unit]
-Description=Smart Grid lab: dall'esterno solo SSH
+Description=Smart Grid lab: blocco delle porte dall'esterno
 After=network-online.target
 Wants=network-online.target
 Before=docker.service
