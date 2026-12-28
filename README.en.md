@@ -600,3 +600,9 @@ The services are saved in the [`services/`](services/README.md) registry (one JS
 make services-check   # preview and validate of all the registry's services
 make services-apply   # re-apply all the services (routers + RTUs + LSPs)
 ```
+
+## License
+
+The project's code and documentation are released under the [MIT](LICENSE) license.
+
+Third-party parts keep their own license: the Grafana plugin in `SMART-GRID-DEMO/configs/grafana/plugins/` (Apache 2.0) and the libraries in the `vendor/` folders. The SR-SIM image and the Nokia license are not in the repository: they must be obtained from Nokia.

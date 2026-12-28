@@ -595,3 +595,9 @@ I servizi sono salvati nel registro [`services/`](services/README.md) (un JSON p
 make services-check   # anteprima e validate di tutti i servizi del registro
 make services-apply   # riapplica tutti i servizi (router + RTU + LSP)
 ```
+
+## Licenza
+
+Il codice e la documentazione del progetto sono distribuiti con licenza [MIT](LICENSE).
+
+Le parti di terzi mantengono la propria licenza: il plugin Grafana in `SMART-GRID-DEMO/configs/grafana/plugins/` (Apache 2.0) e le librerie nelle cartelle `vendor/`. L'immagine SR-SIM e la licenza Nokia non sono nel repository: vanno ottenute da Nokia.

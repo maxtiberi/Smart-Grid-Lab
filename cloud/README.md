@@ -20,7 +20,7 @@ Nei comandi, `IP` è l'indirizzo pubblico del server.
 
 ```bash
 ssh root@IP          # questo dal tuo computer: da qui in poi il prompt inizia con root@
-git clone -b pagina-servizi https://github.com/maxtiberi/Smart-Grid-Lab.git
+git clone https://github.com/maxtiberi/Smart-Grid-Lab.git
 cd Smart-Grid-Lab
 bash cloud/installa-server.sh
 ```
