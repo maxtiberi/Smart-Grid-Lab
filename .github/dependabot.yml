@@ -1,0 +1,32 @@
+# Aggiornamenti delle dipendenze: una pull request al mese per gruppo, solo se c'è una versione nuova.
+# Gli avvisi e le correzioni di sicurezza si attivano invece da Settings → Advanced Security.
+# SmartGrid-Nokia-Dashboard non è in elenco perché non ha dipendenze.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /agentic-ip-lab
+    schedule:
+      interval: monthly
+    groups:
+      agentic-ip-lab:
+        patterns: ["*"]
+        update-types: [minor, patch]   # le versioni major arrivano in pull request separate
+
+  - package-ecosystem: pip
+    directories:
+      - /
+      - /unoq/smartgrid-arduino
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
