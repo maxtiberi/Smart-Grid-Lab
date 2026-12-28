@@ -11,7 +11,7 @@ cp .env.example .env     # una volta: indirizzo, porta, proxy, chiavi (il file .
 node server.js            # http://127.0.0.1:3100 di default = Home del progetto (l'Agentic IP Lab è su /lab); HOST=<ip> (o 0.0.0.0) per esporlo in rete, PORT per la porta (3100 è usata anche dal backend NRSII: PORT=3110)
 node bin/lab.js status    # CLI (altro terminale)
 node bin/headless.js degrade auto   # senza server né browser (scenari: degrade, latency, jitter, cut, bad_change, burst, node)
-npm test                  # 84 test: scenari, coerenza con il lab, driver reale (esecutore finto), endpoint
+npm test                  # 91 test: scenari, coerenza con il lab, driver reale (esecutore finto), endpoint
 node bin/check-lab.js     # confronta config.json con network.yaml del lab in funzione
 ```
 Di default gira un **simulatore** (IS-IS SPF, protezione TI-LFA, telemetria, allarmi): non servono Docker né licenze.

@@ -56,3 +56,41 @@ jobs:
           python3 SMART-GRID-DEMO/pce/build.py >/dev/null
           git diff --exit-code -- SMART-GRID-DEMO/network.pce.yaml SMART-GRID-DEMO/pce/configs \
             || { echo "network.pce.yaml o pce/configs non sono allineati: rilancia python3 SMART-GRID-DEMO/pce/build.py e committa"; exit 1; }
+
+  agentic-ip-lab:
+    name: Test di Agentic IP Lab (simulatore, senza router)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: agentic-ip-lab
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: npm test
+
+  rtu:
+    name: Test della RTU (emulatore, senza hardware)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: unoq/smartgrid-arduino
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'   # la versione minima dichiarata dal progetto
+      - name: Carattere usato dal display e-ink
+        run: sudo apt-get install -y fonts-dejavu-core >/dev/null
+      - run: pip install -r requirements.txt
+      - name: Test (il terzo compila anche la logica del firmware con g++)
+        run: |
+          cd test
+          for t in test_rtu_seriale test_automazione test_interop test_display; do
+            echo "== $t"
+            python3 "$t.py" || exit 1
+          done
