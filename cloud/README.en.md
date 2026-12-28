@@ -20,7 +20,7 @@ In the commands, `IP` is the server's public address. The scripts print their me
 
 ```bash
 ssh root@IP          # run this one on your computer: from here on the prompt starts with root@
-git clone -b pagina-servizi https://github.com/maxtiberi/Smart-Grid-Lab.git
+git clone https://github.com/maxtiberi/Smart-Grid-Lab.git
 cd Smart-Grid-Lab
 bash cloud/installa-server.sh
 ```
