@@ -8,6 +8,20 @@ _Aggiornato al 10 dicembre 2026._
 
 **Per partire:** `./lab.sh` (menu per scegliere e avviare il lab standard, con PCE o con PCE + servizi L2; vedi [§10](#10-avvio-arresto-ripristino)).
 
+**Vuoi farlo girare su un server cloud e aprirlo dal web?** Segui la guida [Il laboratorio su un server cloud](cloud/README.md): installazione, accesso in HTTPS con password e costi.
+
+## Come si presenta
+
+**Smart Grid Dashboard** (porta 3000): la rete elettrica simulata e, nella barra in alto, lo stato di teleprotezione, rete MPLS e SCADA. L'interfaccia è in inglese.
+
+![Smart Grid Dashboard: quattro centrali, sottostazione, distribuzione e città, con la barra di stato in alto](docs/immagini/dashboard.png)
+
+**Home del progetto** (porta 3100), in italiano e in inglese: da qui si raggiungono tutte le pagine.
+
+![Home del progetto in italiano, con le quattro sezioni: capire, osservare, agire, creare](docs/immagini/home-it.png)
+
+_Immagini dimostrative, riprese senza il laboratorio acceso: nella dashboard gli stati di router, GOOSE e SCADA sono valori di esempio._
+
 ## Scopo del laboratorio
 
 Il laboratorio serve a **capire come funziona una Smart Grid**: quali sono i suoi elementi, come dialogano tra loro e perché una **rete IP/MPLS** è il mezzo che trasporta i loro **flussi di segnalazione e di controllo**. Non è una rete elettrica vera: la parte elettrica è simulata nella dashboard. La parte di telecomunicazione invece è reale: router Nokia SR OS, protocolli di rete e protocolli industriali sono quelli che si usano sul campo.
@@ -409,6 +423,8 @@ Gli stessi comandi senza menu, utili negli script:
 
 ### Indirizzo dei web server (installazione su un server remoto)
 
+Per un server con indirizzo pubblico segui la [guida per il cloud](cloud/README.md): le pagine non hanno password e non vanno esposte direttamente su Internet.
+
 La dashboard (porta 3000) e la Home / Agentic IP Lab (porta 3100) devono ascoltare su un indirizzo che i client possono raggiungere. **Alla prima esecuzione interattiva** `start-all.sh` elenca gli IP del server (escluse le interfacce interne di Docker e containerlab) e chiede quale usare:
 
 ```
@@ -515,7 +531,7 @@ SMART-GRID-LAB/
 │   ├── pce/                           variante con PCE: build.py (genera network.pce.yaml), Pola, GoBGP, pce-bridge
 │   ├── clab-Smart-Grid/               stato del lab: config salvate, inventari ansible/nornir
 │   └── network.drawio, *.svg          diagrammi della topologia
-├── cloud/                             il lab su un server cloud: installa-server.sh e guida
+├── cloud/                             il lab su un server cloud: installa-server.sh, accesso-web.sh (HTTPS e password) e guida
 ├── requirements.txt                   pacchetti Python del lab (§10, «Requisiti»)
 ├── .env.example                       modello di .env: LAB_BIND, indirizzo dei web server
 ├── lab.sh                             avvio guidato: sceglie e avvia il lab (standard / PCE / PCE + servizi L2)

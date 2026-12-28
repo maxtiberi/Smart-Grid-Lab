@@ -770,6 +770,7 @@ const reference = live || JSON.parse(fs.readFileSync(LT.fixture, 'utf8'));
       const { portUrl } = require('../public/ports.js');
       assert.strictEqual(portUrl(3000, { protocol: 'http:', hostname: '192.0.2.10' }), 'http://192.0.2.10:3000/');
       assert.strictEqual(portUrl(3000, { protocol: 'https:', hostname: 'fuzzy-lamp-x7q9-3100.app.github.dev' }), 'https://fuzzy-lamp-x7q9-3000.app.github.dev/');
+      assert.strictEqual(portUrl(3001, { protocol: 'https:', hostname: 'lab-3100.192-0-2-10.sslip.io' }), 'https://lab-3001.192-0-2-10.sslip.io/');
       const dash = await (await get('/api/dashboard')).json(); assert(typeof dash.up === 'boolean' && typeof dash.pce === 'boolean', '/api/dashboard');
       const tr = await new Promise((ok) => require('http').get({ host: '127.0.0.1', port, path: '/design/../server.js' }, (res) => { res.resume(); ok(res.statusCode); }));
       assert(tr === 403 || tr === 404 || tr === 400, 'traversal: ' + tr);
