@@ -219,7 +219,7 @@ class Agent {
   }
   tokenNote(inc) {
     const k = this.tokens(inc); if (!k) return '';
-    const n = (v) => v.toLocaleString('it-IT');
+    const n = (v) => String(v).replace(/\B(?=(\d{3})+$)/g, '.');   // toLocaleString('it-IT') lascia «6250» senza punto
     return ` Token usati da Claude: ${n(k.total)} in ${k.calls} chiamate (${n(k.input)} in ingresso, ${n(k.output)} in uscita${k.cached ? `, ${n(k.cached)} letti dalla cache` : ''}).`;
   }
 
