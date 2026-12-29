@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 process.env.SERVICES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'svc-test-'));   // registro vuoto e temporaneo
-const { normalize, plan } = require('../services');
+const { normalize, plan, candidateResult } = require('../services');
 const topo = require('../config.json').topology;
 const SITES = Object.keys(topo.sites).filter(k => !k.startsWith('_'));
 
@@ -71,6 +71,21 @@ test('plan EVPN su SR-ISIS e VPLS classico', () => {
     const lbl = (cmds, dir) => cmds.find(x => x.includes(`${dir} vc-label`)).split(' ').pop();
     assert.equal(lbl(a, 'ingress'), lbl(b, 'egress'));   // etichette statiche incrociate tra i due siti
     assert.equal(lbl(a, 'egress'), lbl(b, 'ingress'));
+});
+
+const P = '\n(pr)[/]\nA:admin@ACCESS1-1# ';
+test('candidateResult: riuscita solo se il router conferma commit o discard', () => {
+    const okOut = `${P}validate\n${P}compare\n+   vpls "X" {\n${P}commit\n${P}quit-config\nINFO: CLI #2064: Exiting private configuration mode\n`;
+    const good = candidateResult({ out: okOut }, true);
+    assert.deepEqual([good.ok, good.errors, good.diff.length], [true, [], 1]);
+    assert.equal(candidateResult({ out: okOut.replace('# commit', '# discard') }, false).ok, true);
+    // accesso rifiutato, nessuna risposta, sessione caduta prima del commit, tempo scaduto
+    for (const r of [{ out: 'Permission denied, please try again.\n', code: 5 }, { out: '', code: 255 }, { out: `${P}validate\n${P}compare\n`, code: 255 }, { out: okOut, timedOut: true }]) {
+        const x = candidateResult(r, true);
+        assert.equal(x.ok, false, JSON.stringify(r)); assert.equal(x.errors.length, 1);
+    }
+    const bad = candidateResult({ out: okOut.replace(`${P}quit`, `\nMINOR: MGMT_CORE #2203: errore${P}quit`) }, true);
+    assert.deepEqual(bad.errors, ['MINOR: MGMT_CORE #2203: errore']);
 });
 
 // Vulnerabilità nota (report di revisione, priorità 1): rd, rt ed evi arrivano dalla richiesta senza controllo e

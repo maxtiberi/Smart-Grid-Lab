@@ -586,7 +586,7 @@ The routers are still booting (SR-SIM needs several minutes) or the backend lost
 This is a lab/demo environment:
 - gNMI credentials are in `config.json` in plain text
 - TLS is disabled (`insecure: true`) — no certificate verification
-- CORS allows all origins
+- No CORS headers: other websites cannot read the answers, and requests that change something are refused when they come from another site (`lib/origin.js`)
 - No authentication on any API endpoint
 
 Do not expose port 3000 outside the lab network.

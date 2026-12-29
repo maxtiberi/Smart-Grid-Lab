@@ -29,9 +29,18 @@ const NETEM_LIMIT = 100000;   // coda netem (pacchetti): con ritardi di secondi 
 const blank = () => ({ ports: {}, metrics: {}, netem: {}, traffic: {}, sdp: {}, delay: {}, agroup: {} });
 const eth = (port) => 'e' + port.replace(/\//g, '-');          // 1/1/c1/1 -> e1-1-c1-1 (interfaccia nel container del router)
 const defaultRun = (cmd, args, input) => new Promise((ok) => {
-  const p = execFile(cmd, args, { timeout: 30000, maxBuffer: 1 << 20 }, (e, out, err) => ok({ ok: !e, out: String(out || ''), err: e ? String(err || e.message).trim() : '' }));
+  const p = execFile(cmd, args, { timeout: 30000, maxBuffer: 1 << 20 }, (e, out, err) => ok({ ok: !e, out: String(out || ''), err: e ? String(err || e.message).trim() : '', code: e ? e.code : 0, silent: !!e && !String(err || '').trim() }));
   if (input !== undefined && p.stdin) { p.stdin.on('error', () => {}); p.stdin.end(input); }
 });
+
+// Un comando di pulizia può fallire perché non c'è nulla da togliere: è un successo SOLO se la risposta lo dice.
+// Ogni altro errore (sudo, docker, router spento, tempo scaduto) lascia il disturbo sul lab e va ritentato.
+function alreadyGone(cmd, args, r) {
+  if (args.includes('pkill')) return r.code === 1 && !!r.silent;                        // pkill: nessun processo trovato
+  if (args.includes('qdisc')) return /handle of zero|No such file or directory|RTNETLINK answers: Invalid argument|Cannot find device/i.test(r.err);
+  // gNMI: ha risposto il router (percorso assente), non è un errore di connessione o di accesso
+  return args.includes('--delete') && !/connect|connection|unavailable|deadline|time[d ]?-?out|refused|unreachable|no route|auth|denied|ENOENT|no such container|not running|daemon|Command failed/i.test(r.err);
+}
 
 function create(rawCfg, opts = {}) {
   const cfg = prepareConfig(rawCfg), L = cfg.lab || {};
@@ -56,7 +65,7 @@ function create(rawCfg, opts = {}) {
   let retryAt = 0, retries = 0;
   let lastSig = null, pending = null, running = false, errors = 0, ready = null, lastError = '';
   const note = (ok, what, detail) => { log.push({ ts: Date.now(), ok, what, detail: String(detail || '').slice(0, 160) }); if (log.length > 80) log.shift(); if (!ok) { errors++; lastError = `${what}: ${detail}`; } };
-  // tol = true: se il comando fallisce perché non c'è nulla da togliere (pkill senza processi, qdisc già assente) è un successo.
+  // tol = true: è un successo anche se non c'era nulla da togliere (vedi alreadyGone).
   const run = async (what, cmd, args, tol, input) => {
     if (!execute) { note(true, what, 'prova a secco: non eseguito'); return { ok: true, out: '', dry: true }; }
     const r = await rawRun(cmd, args, input);
@@ -65,7 +74,7 @@ function create(rawCfg, opts = {}) {
     if (!r.ok && /exclusive lock|Exclusive datastore access/i.test(r.err)) {   // sessione MD-CLI esclusiva aperta: gNMI non può scrivere finché non la chiudi
       if (rn) locked.add(rn); note(false, what, `lock esclusivo MD-CLI su ${rn || 'un router'}: chiudi la sessione (discard / quit-config), riprovo da solo`); return r;
     }
-    if (!r.ok && tol) { note(true, what, 'già assente'); return { ok: true, out: '' }; }
+    if (!r.ok && tol && alreadyGone(cmd, args, r)) { note(true, what, 'già assente'); return { ok: true, out: '' }; }
     note(r.ok, what, r.ok ? 'ok' : r.err); return r;
   };
   const save = () => { try { fs.writeFileSync(stateFile, JSON.stringify(applied)); } catch (e) { note(false, 'stato', e.message); } };
@@ -127,7 +136,7 @@ function create(rawCfg, opts = {}) {
   // spec = { loss (%), delay (ms) } oppure null per togliere il netem. Nel file di stato i vecchi residui sono numeri (solo perdita).
   const spec = (v) => (typeof v === 'number' ? { loss: v } : v);
   async function tc(n, port, v) {
-    const pid = await pidOf(n); if (execute && !pid) return;
+    const pid = await pidOf(n); if (execute && !pid) return { ok: false };
     const sp = spec(v) || {}, dev = eth(port), viaDocker = NET.mode === 'docker', tcBin = viaDocker ? 'docker' : 'sudo', base = viaDocker ? ['exec', n, 'tc', 'qdisc'] : ['-n', 'nsenter', '-t', String(pid), '-n', 'tc', 'qdisc'];
     const what = [sp.delay ? `ritardo +${sp.delay} ms` : '', sp.jitter ? `jitter ${sp.jitter} ms` : '', sp.loss ? `perdita ${sp.loss}%` : ''].filter(Boolean).join(' ');
     return what ? run(`${n} ${dev} ${what}`, tcBin, [...base, 'replace', 'dev', dev, 'root', 'netem', ...(sp.delay >= 500 ? ['limit', String(NETEM_LIMIT)] : []), ...(sp.delay || sp.jitter ? ['delay', `${sp.delay || 0}ms`, ...(sp.jitter ? [`${sp.jitter}ms`] : [])] : []), ...(sp.loss ? ['loss', `${sp.loss}%`] : [])])
@@ -136,8 +145,8 @@ function create(rawCfg, opts = {}) {
   const hostIp = (h, svc) => { const a = ((cfg.hosts || []).find((x) => x.id === h) || { attach: [] }).attach.find((x) => x.ip && x.service === svc); return a ? a.ip.split('/')[0] : null; };
   async function traffic(svcId, mbps) {                                  // mbps = 0 -> ferma
     const sv = cfg.services.find((s) => s.id === svcId), [h1, h2] = sv.hosts || [], ip2 = hostIp(h2, svcId);
-    if (!mbps) { await run(`traffico ${svcId} fermato`, 'docker', ['exec', h1, 'pkill', '-x', 'iperf3'], true); return run(`server iperf ${h2} fermato`, 'docker', ['exec', h2, 'pkill', '-x', 'iperf3'], true); }
-    if (!ip2) return note(false, `traffico ${svcId}`, 'indirizzo dell\'host di destinazione sconosciuto');
+    if (!mbps) { const a = await run(`traffico ${svcId} fermato`, 'docker', ['exec', h1, 'pkill', '-x', 'iperf3'], true), b = await run(`server iperf ${h2} fermato`, 'docker', ['exec', h2, 'pkill', '-x', 'iperf3'], true); return { ok: a.ok && b.ok }; }
+    if (!ip2) { note(false, `traffico ${svcId}`, 'indirizzo dell\'host di destinazione sconosciuto'); return { ok: false }; }
     if (!applied.traffic[svcId]) { await run(`server iperf su ${h2}`, 'docker', ['exec', '-d', h2, 'iperf3', '-s', '-p', String(IPERF_PORT)]); }
     else await run(`traffico ${svcId} riavviato`, 'docker', ['exec', h1, 'pkill', '-x', 'iperf3'], true);
     return run(`traffico ${svcId} ${h1}->${h2} ${mbps} Mbps`, 'docker', ['exec', '-d', h1, 'iperf3', '-c', ip2, '-p', String(IPERF_PORT), '-u', '-b', `${mbps}M`, '-t', '3600']);
@@ -252,10 +261,10 @@ function create(rawCfg, opts = {}) {
     }
     for (const [k, loss] of Object.entries(d.netem)) {
       if (JSON.stringify(spec(applied.netem[k])) === JSON.stringify(loss)) continue; const [n, p] = k.split('|'); if (!live(n)) continue;
-      await tc(n, p, loss); applied.netem[k] = loss; save();
+      const r = await tc(n, p, loss); if (r.ok) { applied.netem[k] = loss; save(); }
     }
     for (const k of Object.keys(applied.netem)) {
-      if (k in d.netem) continue; const [n, p] = k.split('|'); await tc(n, p, 0); delete applied.netem[k]; save();
+      if (k in d.netem) continue; const [n, p] = k.split('|'); const r = await tc(n, p, 0); if (r.ok) { delete applied.netem[k]; save(); }
     }
     const ifP = (i) => `/configure/router[router-name=Base]/interface[interface-name=${i}]/if-attribute`;
     const baseUs = (k) => { const [n, i] = k.split('|'), l = cfg.links.find((x) => (x.a === n && x.ifA === i) || (x.b === n && x.ifB === i)); return l ? Math.round(l.delay * 1000) : null; };
@@ -284,10 +293,10 @@ function create(rawCfg, opts = {}) {
       const r = await sdpApply(n, id, x); if (r.ok) { applied.sdp[k] = x; save(); } else note(false, `${n} sdp ${id}`, 'modifica dell\'SDP non riuscita: SDP invariato');
     }
     for (const [sv, mbps] of Object.entries(d.traffic)) {
-      if (applied.traffic[sv] === mbps) continue; await traffic(sv, mbps); applied.traffic[sv] = mbps; save();
+      if (applied.traffic[sv] === mbps) continue; const r = await traffic(sv, mbps); applied.traffic[sv] = r.ok ? mbps : 0; save();   // 0 = avvio non riuscito: può restare il server iperf, da fermare o ritentare
     }
     for (const sv of Object.keys(applied.traffic)) {
-      if (sv in d.traffic) continue; await traffic(sv, 0); delete applied.traffic[sv]; save();
+      if (sv in d.traffic) continue; const r = await traffic(sv, 0); if (r.ok) { delete applied.traffic[sv]; save(); }
     }
   }
   async function loop() {
@@ -326,7 +335,7 @@ function create(rawCfg, opts = {}) {
     async shutdown() { await ready; lastSig = null; pending = blank(); await loop(); await waitIdle(); return empty(); },
     // Pulizia forzata: ignora il file di stato e riporta a default TUTTE le porte, metriche e interfacce della config.
     async forceClean() {
-      await ready;
+      await ready; const e0 = errors;
       for (const l of cfg.links) {
         for (const [n, p, i] of [[l.a, l.portA, l.ifA], [l.b, l.portB, l.ifB]]) { if (!live(n)) continue; await setPort(n, p, 'enable'); await delMetric(n, i); await tc(n, p, 0); }
       }
@@ -338,7 +347,8 @@ function create(rawCfg, opts = {}) {
         if (l.bind) { if (e.secondary && !e.secondary.planned) await primary(e.node, { lsp: e.lsp, off: e.primary.name }, 'enable'); }
         else await sdpRestore(e.node, l.sdp, { lsp: e.lsp, off: e.secondary && !e.secondary.planned ? e.primary.name : null });
       }
-      applied = blank(); save(); lastSig = null;
+      if (errors === e0) { applied = blank(); save(); }   // con errori la traccia resta: il lab potrebbe non essere pulito
+      lastSig = null;
     },
     // Lettura di sola lettura dello stato di un router (gNMI Get su /state/…), per le domande a Claude.
     async query(nodeId, spec) {
@@ -361,4 +371,4 @@ function create(rawCfg, opts = {}) {
   };
   function waitIdle() { return new Promise((ok) => { const t = setInterval(() => { if (!running && !pending) { clearInterval(t); ok(); } }, 20); }); }
 }
-module.exports = { create, eth };
+module.exports = { create, eth, alreadyGone };

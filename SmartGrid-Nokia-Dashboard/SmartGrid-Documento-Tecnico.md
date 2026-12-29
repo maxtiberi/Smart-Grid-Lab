@@ -242,7 +242,7 @@ Gli indirizzi di management sono fissi in `SMART-GRID-DEMO/network.yaml` (`mgmt-
 | Teleprotezione | Python, protocollo IEC 61850-8-1 GOOSE su UDP, API HTTP locale |
 | Virtualizzazione lab | containerlab, immagine Nokia `vr-sros` (`srsim`) 25.10.R1 |
 
-Nota di sicurezza (già presente nel README originale e confermata): credenziali gNMI in chiaro in `config.json`, TLS disabilitato (`insecure: true`), CORS aperto, nessuna autenticazione sugli endpoint — coerente con un ambiente di laboratorio, non idoneo all'esposizione fuori dalla rete del lab.
+Nota di sicurezza (già presente nel README originale e confermata): credenziali gNMI in chiaro in `config.json`, TLS disabilitato (`insecure: true`), richieste di modifica da altri siti rifiutate (`lib/origin.js`), nessuna autenticazione sugli endpoint — coerente con un ambiente di laboratorio, non idoneo all'esposizione fuori dalla rete del lab.
 
 ---
 

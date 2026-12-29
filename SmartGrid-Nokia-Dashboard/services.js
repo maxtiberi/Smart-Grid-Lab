@@ -85,30 +85,48 @@ function nextServiceId(services) {
 }
 
 // ── accesso ai router (MD-CLI via SSH, come pce/l2/apply.sh) ─────────────────────────────────────────
-function sros(nodeName, lines, timeoutMs = 90000) {
+// srosRun dice anche come è finita la sessione: { out, code, timedOut }. sros restituisce solo il testo.
+function srosRun(nodeName, lines, timeoutMs = 90000) {
     const n = NODES[nodeName];
     return new Promise((resolve) => {
         const p = spawn('sshpass', ['-p', CREDS.password, 'ssh', '-tt', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR',
             '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=10', `${CREDS.username}@${n.host}`], { stdio: ['pipe', 'pipe', 'pipe'] });
-        let out = '';
+        let out = '', timedOut = false;
         p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
-        const t = setTimeout(() => { try { p.kill(); } catch {} }, timeoutMs);
-        p.on('close', () => { clearTimeout(t); resolve(out.replace(/\r/g, '')); });
-        p.on('error', e => { clearTimeout(t); resolve('MAJOR: ' + e.message); });
+        p.stdin.on('error', () => {});   // ssh già uscito (EPIPE): l'esito lo dà «close»
+        const t = setTimeout(() => { timedOut = true; try { p.kill(); } catch {} }, timeoutMs);
+        p.on('close', code => { clearTimeout(t); resolve({ out: out.replace(/\r/g, ''), code, timedOut }); });
+        p.on('error', e => { clearTimeout(t); resolve({ out: 'MAJOR: ' + e.message, code: -1, timedOut }); });
         p.stdin.write(['environment more false', ...lines, 'logout', ''].join('\n'));
         p.stdin.end();
     });
 }
+const sros = async (...a) => (await srosRun(...a)).out;
+// ultime righe utili di una sessione fallita, per il messaggio d'errore
+const lastLines = out => out.split('\n').map(l => l.trim()).filter(Boolean).slice(-2).join(' · ').slice(0, 200) || 'nessuna risposta';
 async function runningFlat(nodeName) {
-    const out = await sros(nodeName, ['admin show configuration flat']);
+    const r = await srosRun(nodeName, ['admin show configuration flat']);
+    const rows = flatRows(r.out);
+    // un router acceso ha sempre una configurazione: nessuna riga vuol dire che la lettura non è riuscita
+    if (r.timedOut || !rows.length) throw new Error(`${nodeName}: configurazione non letta (${r.timedOut ? 'tempo scaduto' : lastLines(r.out)})`);
+    return rows;
+}
+function flatRows(out) {
     return out.split('\n').map(l => l.trim()).filter(l => l.startsWith('configure'))
         .map(l => l.replace(/^configure \{ (.*) \}$/, 'configure $1'));
 }
 // sessione privata: comandi, validate, compare, poi commit o discard
 async function candidate(nodeName, cmds, commit) {
-    const out = await sros(nodeName, ['edit-config private', ...cmds, 'exit all', 'validate', 'compare', commit ? 'commit' : 'discard', 'quit-config']);
+    return candidateResult(await srosRun(nodeName, ['edit-config private', ...cmds, 'exit all', 'validate', 'compare', commit ? 'commit' : 'discard', 'quit-config']), commit);
+}
+// Riuscita solo se il router ha ricevuto commit (o discard) e poi quit-config: l'assenza di errori non basta,
+// perché un accesso rifiutato o una sessione interrotta non scrivono nessuna riga MINOR/MAJOR/CRITICAL.
+function candidateResult({ out, timedOut }, commit) {
     const errors = out.split('\n').filter(l => /^(MINOR|MAJOR|CRITICAL)/.test(l.trim()))
         .map(l => /#2102/.test(l) ? l.trim() + ' — sul router è aperta una sessione di configurazione ESCLUSIVA: chiudila (commit o quit-config) e riprova' : l.trim());
+    const end = commit ? 'commit' : 'discard';
+    if (timedOut) errors.push(`tempo scaduto: esito di «${end}» sconosciuto, controlla il router`);
+    else if (!errors.length && !new RegExp(`# ${end}\\s*\\n[\\s\\S]*# quit-config\\s*(\\n|$)`).test(out)) errors.push(`il router non ha confermato «${end}»: ${lastLines(out)}`);
     const cmpStart = out.search(/# compare\s*\n/);
     let diff = [];
     if (cmpStart >= 0) {
@@ -264,7 +282,7 @@ async function preview(input, { dryRun = true } = {}) {
     const e2 = await conflicts(spec);
     if (spec.transport === 'pce' && !(await pceUp())) e2.push('il PCE non risponde: avvia il lab con PCE oppure scegli il trasporto SR-ISIS');
     const running = {};
-    for (const { node } of spec.sites) running[node] = await runningFlat(node);
+    for (const { node } of spec.sites) { try { running[node] = await runningFlat(node); } catch (e) { e2.push(e.message); running[node] = []; } }
     for (const { node } of spec.sites) {
         const R = running[node];
         const other = R.find(l => new RegExp(`^configure service (vpls|epipe|vprn|ies) "([^"]+)" service-id ${spec.service_id}$`).test(l));
@@ -439,7 +457,7 @@ async function handle(req, res, u) {
     return true;
 }
 
-module.exports = { sros, handle, listServices, getService, preview, apply, remove, verify, plan, normalize };
+module.exports = { sros, handle, listServices, getService, preview, apply, remove, verify, plan, normalize, candidateResult };
 
 // ── riga di comando ──────────────────────────────────────────────────────────────────────────────────
 if (require.main === module) {

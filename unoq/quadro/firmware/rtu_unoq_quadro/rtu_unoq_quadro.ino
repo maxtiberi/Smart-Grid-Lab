@@ -174,8 +174,10 @@ void disegnaOled() {
     return;
   }
 
-  // stato del quadro in grande: in tensione in negativo (pericolo)
+  // stato del quadro in grande: in tensione in negativo (pericolo).
+  // "LAVORI CONSENTITI" solo se il quadro e' sezionato E i dati sono aggiornati: in ogni altro caso non si opera.
   bool tensione = quadro == 'T';
+  bool sezionato = quadro == 'S' && !datiFermi();
   if (tensione) {
     oled.fillRect(0, 14, 128, 26, BIANCO);
     oled.setTextColor(NERO);
@@ -183,8 +185,8 @@ void disegnaOled() {
     oled.drawRect(0, 14, 128, 26, BIANCO);
     oled.setTextColor(BIANCO);
   }
-  centrato(16, tensione ? "TENSIONE" : (quadro == 'S' ? "SEZIONATO" : "IGNOTO"), 2);
-  centrato(31, tensione ? "PERICOLO: NON OPERARE" : "LAVORI CONSENTITI", 1);
+  centrato(16, tensione ? "TENSIONE" : (sezionato ? "SEZIONATO" : "IGNOTO"), 2);
+  centrato(31, tensione ? "PERICOLO: NON OPERARE" : (sezionato ? "LAVORI CONSENTITI" : "NON OPERARE"), 1);
 
   oled.setTextColor(BIANCO);
   oled.setCursor(0, 43);

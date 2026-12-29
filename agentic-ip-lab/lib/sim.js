@@ -386,14 +386,20 @@ class Sim {
   }
 
   // ---- guasti ed azioni -------------------------------------------------
+  // Parametro numerico di un guasto: assente o 0 = valore di default; il resto è un numero positivo entro il massimo.
+  num(v, def, max, what) {
+    if (v === undefined || v === null || v === 0) return def;
+    if (typeof v !== 'number' || !(v > 0 && v <= max)) throw new Error(`${what}: serve un numero maggiore di 0 e fino a ${max}`);
+    return v;
+  }
   inject(type, target, params = {}) {
     const s = this.s;
     if (type === 'link_down') { this.must(this.links[target], 'link'); s.linkDown[target] = true; this.log(`GUASTO: taglio fibra su ${target}`); }
-    else if (type === 'link_degrade') { this.must(this.links[target], 'link'); s.degr[target] = { sev: 0.02, rate: params.rate || this.cfg.degradeRate || 0.02 }; this.log(`GUASTO (silenzioso): degrado ottico su ${target}`); }
-    else if (type === 'latency_up') { this.must(this.links[target], 'link'); s.lat[target] = params.ms || 12; this.log(`GUASTO (prestazioni): +${s.lat[target]} ms di ritardo su ${target}`); }
-    else if (type === 'jitter_up') { this.must(this.links[target], 'link'); s.jit[target] = params.ms || 3; this.log(`GUASTO (prestazioni): +${s.jit[target]} ms di jitter su ${target}`); }
+    else if (type === 'link_degrade') { this.must(this.links[target], 'link'); s.degr[target] = { sev: 0.02, rate: this.num(params.rate, this.cfg.degradeRate || 0.02, 1, 'rate') }; this.log(`GUASTO (silenzioso): degrado ottico su ${target}`); }
+    else if (type === 'latency_up') { this.must(this.links[target], 'link'); s.lat[target] = this.num(params.ms, 12, 10000, 'ms'); this.log(`GUASTO (prestazioni): +${s.lat[target]} ms di ritardo su ${target}`); }
+    else if (type === 'jitter_up') { this.must(this.links[target], 'link'); s.jit[target] = this.num(params.ms, 3, 10000, 'ms'); this.log(`GUASTO (prestazioni): +${s.jit[target]} ms di jitter su ${target}`); }
     else if (type === 'node_down') { this.must(this.nodes[target], 'nodo'); s.nodeDown[target] = true; this.log(`GUASTO: nodo ${target} spento`); }
-    else if (type === 'congestion') { const id = target || this.cfg.defaults.congestion; this.must(this.services[id], 'servizio'); s.demand[id] = params.mbps || 960; this.log(`EVENTO: picco di traffico su ${id} (${s.demand[id]} Mbps)`); }
+    else if (type === 'congestion') { const id = target || this.cfg.defaults.congestion; this.must(this.services[id], 'servizio'); s.demand[id] = this.num(params.mbps, 960, 100000, 'mbps'); this.log(`EVENTO: picco di traffico su ${id} (${s.demand[id]} Mbps)`); }
     else if (type === 'bad_change') {
       return this.applyChange({ type: 'admin_down_link', link: target || this.cfg.defaults.bad_change, note: 'manutenzione programmata: uplink di backup spento e dimenticato' }, 'operator');
     } else throw new Error(`tipo di guasto sconosciuto: ${type}`);

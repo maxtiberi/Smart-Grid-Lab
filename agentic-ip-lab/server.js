@@ -3,6 +3,7 @@
 require('./lib/env');   // legge .env (indirizzo, proxy, chiavi)
 const http = require('http'), fs = require('fs'), path = require('path');
 const { Lab } = require('./lib/lab');
+const { crossSite } = require('./lib/origin');
 const cfg = require('./config.json');
 const PORT = +process.env.PORT || 3100, HOST = process.env.HOST || '127.0.0.1';   // default: solo locale; HOST=<ip> o 0.0.0.0 per esporlo (vedi .env.example)
 let driver = null;
@@ -14,7 +15,7 @@ const clients = new Set();
 lab.on((type, data) => { const m = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(m); });
 
 let stepping = false;
-const tickTimer = setInterval(() => lab.tick(), cfg.tickMs);
+const tickTimer = setInterval(() => { try { lab.tick(); } catch (e) { console.error('simulatore:', e.message); } }, cfg.tickMs);
 // Ritmo dell'agente: almeno AGENT_MIN_STEP_MS tra un passo e il successivo, così chi guarda segue ciò che fa. Il primo passo di un
 // incidente parte subito; la pausa è misurata dall'ultimo passo eseguito, quindi non dipende da quanto dura il passo stesso.
 const AGENT_MIN_STEP_MS = 2000;
@@ -43,8 +44,9 @@ const dashGet = (p) => new Promise((ok) => {
 });
 
 http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x'), p = url.pathname;
   try {
+    if (crossSite(req)) return json(res, 403, { error: 'richiesta da un altro sito rifiutata' });
+    let p; try { p = new URL(req.url, 'http://x').pathname; } catch (e) { return json(res, 400, { error: 'indirizzo non valido' }); }
     if (req.method === 'GET' && p === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
       res.write(`event: state\ndata: ${JSON.stringify(lab.state())}\n\nevent: agent\ndata: ${JSON.stringify(lab.agent.view())}\n\n`);
