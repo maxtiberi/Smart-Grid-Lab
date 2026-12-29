@@ -37,7 +37,7 @@ const defaultRun = (cmd, args, input) => new Promise((ok) => {
 // Ogni altro errore (sudo, docker, router spento, tempo scaduto) lascia il disturbo sul lab e va ritentato.
 function alreadyGone(cmd, args, r) {
   if (args.includes('pkill')) return r.code === 1 && !!r.silent;                        // pkill: nessun processo trovato
-  if (args.includes('qdisc')) return /handle of zero|No such file or directory|RTNETLINK answers: Invalid argument|Cannot find device/i.test(r.err);
+  if (args.includes('qdisc')) return !/OCI runtime|^docker:|Error response from daemon|unable to start container/im.test(r.err) && /handle of zero|No such file or directory|RTNETLINK answers: Invalid argument|Cannot find device/i.test(r.err);
   // gNMI: ha risposto il router (percorso assente), non è un errore di connessione o di accesso
   return args.includes('--delete') && !/connect|connection|unavailable|deadline|time[d ]?-?out|refused|unreachable|no route|auth|denied|ENOENT|no such container|not running|daemon|Command failed/i.test(r.err);
 }
@@ -128,7 +128,7 @@ function create(rawCfg, opts = {}) {
     return primary(n, x, 'enable');
   }
   async function pidOf(c) {
-    if (!execute) return 0; if (NET.mode === 'docker') return 1;   // in modalità docker il netem si applica con «docker exec», senza PID
+    if (!execute) return 0; if (NET.mode === 'docker') return 1;   // in modalità docker il netem passa da un container di servizio, senza PID
     if (pids[c] && Date.now() - pids[c].t < 30000) return pids[c].pid;
     const r = await rawRun('docker', ['inspect', '-f', '{{.State.Pid}}', c]); const pid = +r.out.trim(); if (!r.ok || !pid) { note(false, `docker inspect ${c}`, r.err || 'pid non trovato'); return 0; }
     pids[c] = { pid, t: Date.now() }; return pid;
@@ -137,7 +137,7 @@ function create(rawCfg, opts = {}) {
   const spec = (v) => (typeof v === 'number' ? { loss: v } : v);
   async function tc(n, port, v) {
     const pid = await pidOf(n); if (execute && !pid) return { ok: false };
-    const sp = spec(v) || {}, dev = eth(port), viaDocker = NET.mode === 'docker', tcBin = viaDocker ? 'docker' : 'sudo', base = viaDocker ? ['exec', n, 'tc', 'qdisc'] : ['-n', 'nsenter', '-t', String(pid), '-n', 'tc', 'qdisc'];
+    const sp = spec(v) || {}, dev = eth(port), viaDocker = NET.mode === 'docker', tcBin = viaDocker ? 'docker' : 'sudo', base = viaDocker ? NET.tcArgs(n) : ['-n', 'nsenter', '-t', String(pid), '-n', 'tc', 'qdisc'];
     const what = [sp.delay ? `ritardo +${sp.delay} ms` : '', sp.jitter ? `jitter ${sp.jitter} ms` : '', sp.loss ? `perdita ${sp.loss}%` : ''].filter(Boolean).join(' ');
     return what ? run(`${n} ${dev} ${what}`, tcBin, [...base, 'replace', 'dev', dev, 'root', 'netem', ...(sp.delay >= 500 ? ['limit', String(NETEM_LIMIT)] : []), ...(sp.delay || sp.jitter ? ['delay', `${sp.delay || 0}ms`, ...(sp.jitter ? [`${sp.jitter}ms`] : [])] : []), ...(sp.loss ? ['loss', `${sp.loss}%`] : [])])
       : run(`${n} ${dev} netem rimosso`, tcBin, [...base, 'del', 'dev', dev, 'root'], true);

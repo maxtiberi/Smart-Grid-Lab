@@ -700,13 +700,14 @@ const reference = live || JSON.parse(fs.readFileSync(LT.fixture, 'utf8'));
     assert.deepStrictEqual(d.translate('docker', ['exec', 'x'], undefined).slice(0, 2), ['docker', ['exec', 'x']], 'i comandi docker restano com\'erano');
     assert.throws(() => NA.create({ gnmic: 'g', pass: 'p', env: { NET_CONTAINER: 'a; rm -rf /' } }), /non valido/);
   });
-  await t('driver reale in modalità docker: gnmic nel container, netem con «docker exec <router> tc» (niente sudo/nsenter/PID), ricalcolo LSP con ssh e SSH_ASKPASS', async () => {
+  await t('driver reale in modalità docker: gnmic nel container, netem con un container di servizio nella rete del router (niente sudo/nsenter/PID), ricalcolo LSP con ssh e SSH_ASKPASS', async () => {
     const inputs = [], m = mkDrv({ net: 'docker', inputs }); await m.drv.init(); assert.strictEqual(m.drv.status().access, 'docker');
     m.lab.inject('latency_up', 'L3', { ms: 3000 }); await m.drv.idle(); const c = m.calls;
     assert(c.some((x) => x[0] === 'docker' && x[1] === 'exec' && x[3] === 'gnmic' && x[4] === '/app/gnmic' && x.includes('set')), 'gnmic via docker exec');
     assert(!c.some((x) => x[0] === 'sudo' || x.includes('nsenter') || (x[0] === 'docker' && x[1] === 'inspect')), 'niente sudo/nsenter/docker inspect');
     m.lab.inject('link_degrade', 'L3'); for (let i = 0; i < 12; i++) { m.lab.tick(); await m.drv.idle(); }
-    assert(c.some((x) => x[0] === 'docker' && x[1] === 'exec' && /^(dc1|dc2|SR1-ACC1|SR1-ACC2|ACCESS1-\d)$/.test(x[2]) && x[3] === 'tc' && x[4] === 'qdisc' && x.includes('netem')), 'netem nel container del router: ' + c.filter((x) => x.includes('tc')).map((x) => x.join(' ')).join(' | '));
+    assert(c.some((x) => x[0] === 'docker' && x[1] === 'run' && x.includes('--pull=never') && x.some((y) => /^container:(dc1|dc2|SR1-ACC1|SR1-ACC2|ACCESS1-\d)$/.test(y)) && x[x.indexOf('--entrypoint') + 1] === 'tc' && x.includes('netem')), 'netem nella rete del router: ' + c.filter((x) => x.includes('tc')).map((x) => x.join(' ')).join(' | '));
+    assert(!c.some((x) => x[1] === 'exec' && x[3] === 'tc'), 'mai il tc di BusyBox dei router');
     const rs = inputs.filter((x) => /resignal sr-te-lsp/.test(x.input)); assert(rs.length >= 2 && rs.every((x) => x.cmd === 'docker' && x.args.includes('SSH_ASKPASS_REQUIRE=force')), JSON.stringify(rs[0]));
     assert(c.some((x) => x[0] === 'docker' && x.includes('sh') && x.join(' ').includes('/tmp/.askpass')), 'lo script askpass viene preparato nel container ssh');
   });
@@ -793,7 +794,7 @@ const reference = live || JSON.parse(fs.readFileSync(LT.fixture, 'utf8'));
   await t('driver reale: «già assente» solo se la risposta lo dice', async () => {
     const { alreadyGone: g } = require('../lib/drivers/clab'), tc = ['tc', 'qdisc', 'del'], pk = ['exec', 'RTU1', 'pkill', '-x', 'iperf3'], del = ['set', '--delete', '/x'];
     for (const e of ['Error: Cannot delete qdisc with handle of zero.', 'RTNETLINK answers: No such file or directory']) assert(g('sudo', tc, { err: e }), e);
-    for (const e of ['sudo: a password is required', 'Command failed: sudo -n nsenter', 'Error response from daemon: No such container: dc1']) assert(!g('sudo', tc, { err: e }), e);
+    for (const e of ['sudo: a password is required', 'Command failed: sudo -n nsenter', 'Error response from daemon: No such container: dc1', 'docker: Error response from daemon: OCI runtime create failed: exec: "tc": stat tc: no such file or directory']) assert(!g('sudo', tc, { err: e }), e);
     assert(g('docker', pk, { err: 'Command failed: docker exec', code: 1, silent: true })); assert(!g('docker', pk, { err: 'Error response from daemon: No such container', code: 1, silent: false }));
     assert(g('gnmic', del, { err: 'rpc error: code = NotFound desc = path does not exist' })); assert(!g('gnmic', del, { err: 'rpc error: code = Unavailable desc = connection refused' }));
   });
