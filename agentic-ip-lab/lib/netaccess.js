@@ -6,7 +6,8 @@
 // Docker gira in una macchina virtuale (niente PID, niente nsenter): in modalità «docker» tutto passa da `docker exec`:
 //   · gnmic  → nel container gnmic (ha /app/gnmic ed è sulla rete di management)
 //   · ssh    → in un container con il client ssh (RTU1); la password arriva con SSH_ASKPASS (OpenSSH ≥ 8.4), niente sshpass
-//   · netem  → `docker exec <router> tc …` (i container SR-SIM sono privilegiati e hanno tc)
+//   · netem  → un container usa e getta con `tc` completo nello spazio di rete del router: il `tc` dentro i container
+//              SR-SIM è quello ridotto di BusyBox, che non conosce netem e non sa toglierlo
 // Modalità: NET_ACCESS=auto|host|docker, oppure lab.networkAccess.mode in config.json (default auto: prova prima l'host).
 const NAME = /^[\w.-]+$/;
 
@@ -14,12 +15,16 @@ function create({ gnmic, sshpass = 'sshpass', pass, env = process.env, conf = {}
   const requested = String(mode || env.NET_ACCESS || conf.mode || 'auto').toLowerCase();
   const gc = String(env.NET_CONTAINER || conf.gnmicContainer || 'gnmic'), gb = String(conf.gnmicBinary || '/app/gnmic');
   const sc = String(env.NET_SSH_CONTAINER || conf.sshContainer || 'RTU1');
+  const ti = String(env.NET_TC_IMAGE || conf.tcImage || 'ghcr.io/srl-labs/network-multitool:latest');
+  if (!/^[\w][\w./:@-]*$/.test(ti)) throw new Error('nome di immagine non valido: ' + ti);
   for (const c of [gc, sc]) if (!NAME.test(c)) throw new Error('nome di container non valido: ' + c);
   let cur = requested === 'docker' ? 'docker' : 'host';
   const ASKPASS = '/tmp/.askpass';
   return {
     get mode() { return cur; },
     gnmicContainer: gc, sshContainer: sc,
+    // Argomenti di docker per eseguire «tc qdisc …» sulle interfacce di un router (modalità docker). L'immagine è già quella degli host del lab.
+    tcArgs(router) { return ['run', '--rm', '--pull=never', '--network', `container:${router}`, '--cap-add', 'NET_ADMIN', '--entrypoint', 'tc', ti, 'qdisc']; },
     // Traduce un comando «logico» (gnmic / sshpass ssh …) in quello da eseguire con la modalità attuale.
     translate(cmd, args, input) {
       if (cur !== 'docker') return [cmd, args, input];
