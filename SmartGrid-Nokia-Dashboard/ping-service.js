@@ -26,7 +26,7 @@ const SCEN = require('./scenarios')({ pceUrl: PCE_URL, enabled: PCE_ENABLED, mpl
 const server = http.createServer((req, res) => {
     handleRequest(req, res).catch((err) => {
         const bad = err.code === 'ERR_INVALID_URL' || err instanceof URIError;
-        if (!bad) console.error(`[http] ${req.method} ${req.url}:`, err);
+        if (!bad) console.error('[http] %s %s:', req.method, req.url, err);
         if (res.headersSent) return res.destroy();
         res.writeHead(bad ? 400 : 500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: bad ? 'indirizzo non valido' : err.message }));
