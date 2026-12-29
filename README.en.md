@@ -311,11 +311,13 @@ The restart interrupts GOOSE for a few seconds and stops the background load.
 |---|---|
 | fibre cut, wrong change | `admin-state disable` of the two ports (gNMI) |
 | node down | shuts down all the node's ports, including the SAPs towards RTU/SCADA (management stays up) |
-| optical degradation | growing packet loss (`tc netem`) on the interfaces, then loss of signal |
+| optical degradation | growing loss rule (`tc netem`) on the interfaces, with no effect on the packets (see below), then ports shut down |
 | SCADA traffic peak | `iperf3` SCADA → RTU1 at 1:100 scale (30 Mbit/s cap) |
-| latency / jitter increase | `tc netem delay` (with a large queue above 500 ms) + static interface delay (`if-attribute delay static`) + admin-group `high-jitter` above threshold; then an explicit `resignal` of the LSPs |
+| latency / jitter increase | `tc netem delay` rule, with no effect on the packets (see below) + static interface delay (`if-attribute delay static`) + admin-group `high-jitter` above threshold; then an explicit `resignal` of the LSPs |
 | agent's IS-IS metric | written on the two routers, removed on rollback |
 | agent's SDP/LSP | only the deviations from the baseline (primary path shut down, SDP on `sr-isis`), in one atomic request |
+
+> **Known limit (29 December 2026): `tc netem` loss, delay and jitter do not reach the routers' packets.** The rules are set, but the SR-SIM routers transmit bypassing the Linux queue. Measured on L3 with 50 ms each way: minimum RTT unchanged (about 1 ms instead of 100 ms) and 0 packets counted by the queue; very likely the same on the other links, which use the same method, but not measured. Likely cause, not proven: the `PACKET_QDISC_BYPASS` option on the sockets SR-SIM uses. Still real: ports shut down, metrics, the delay advertised to IS-IS (hence the LSP recomputation), admin-groups and `iperf3` traffic; the loss, latency and jitter values shown by the demo are computed by the simulator.
 
 - **Safety:** everything is reversible and tracked in `agentic-ip-lab/.lab-state.json`; only ports and metrics changed by the driver are touched (a port already shut down by the operator is neither touched nor brought back up). Reset, "Repair" and server exit (`SIGINT`/`SIGTERM`) restore the lab; at start-up the leftovers of an interrupted run are undone. It never runs `docker stop` or `admin save`. After a crash: `node bin/restore-lab.js` (or `--force`). `CLAB_EXEC=0 node server.js` = dry run, no commands.
 - **Actual LSP path:** in real mode the driver reads the actual hops of the two LSPs from the routers every 5 s and the dashboard shows them as "read from the router" (otherwise "simulated"). If the router does not recompute, it says so.
@@ -491,6 +493,7 @@ Before stopping the Agentic IP Lab with an active failure use `SIGTERM` (not `ki
 | Topic | What | Effect / what to do |
 |---|---|---|
 | **Licence** | the SR-SIM licence (`license.txt`, "Standard", `TiMOS-[BC]-25.*`) **has been renewed: valid until 10 February 2027** (`show system license`) | after it expires the routers do not restart: renew it beforehand |
+| Loss, delay and jitter (`tc netem`) | the rules are set but do not reach the SR-SIM routers' packets (measured on L3, §9) | the demo's values come from the simulator; ports shut down, metrics and the delay advertised to IS-IS are real |
 | Performance | ~1000 packets/s per ingress port (§8) | maximum bandwidth ~12 Mbit/s with 1514-byte packets |
 | Segment Routing | _Fixed on 1 December 2026:_ SR1-ACC2 was missing its Node-SID, it now has 20004 (config saved on the router and in `saved-configs/`). The original is in `saved-configs/orig-pre-pce/` | — |
 | Interface names | on SR1-ACC2 the interface `TO-DC1` is connected to **dc2**; on SR1-ACC1 the interface towards ACCESS1-1 is called `TO-ACCESS-1-1` (with an extra dash) | cosmetic only, but watch out in scripts that use the names |
