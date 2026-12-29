@@ -57,6 +57,7 @@ function create(rawCfg, opts = {}) {
   const pollMs = opts.pollMs !== undefined ? opts.pollMs : 5000;
   const resignalWait = opts.resignalWaitMs !== undefined ? opts.resignalWaitMs : 4000, resignalOn = opts.resignal !== undefined ? opts.resignal : L.resignalOnDelayChange !== false;
   const retryMs = opts.retryMs !== undefined ? opts.retryMs : 8000, MAX_RETRY = 40;   // dopo un errore (lock MD-CLI, router occupato) si riprova da soli
+  const recheckMs = opts.recheckMs !== undefined ? opts.recheckMs : 30000;            // ogni quanto si riprovano i router che non rispondevano
   const node = (n) => cfg.nodes.find((x) => x.id === n);
   const links = Object.fromEntries(cfg.links.map((l) => [l.id, l]));
 
@@ -83,6 +84,21 @@ function create(rawCfg, opts = {}) {
   // ---- primitive sul lab -----------------------------------------------------------------------------------------
   const G = (n, ...rest) => ['-a', `${node(n).mgmt}:57400`, '-u', user, '-p', pass, '--insecure', '-e', 'json_ietf', ...rest];
   const live = (n) => !unreachable.has(n) || (note(false, 'salto', `${n} non raggiungibile`), false);
+  const probe = (n) => rawRun(gnmic, G(n, 'get', '--path', '/state/system/oper-name', '--format', 'flat'));
+  // Un router che non rispondeva (ancora in avvio, troppe connessioni insieme) si riprova: quando torna, lo stato desiderato si riapplica.
+  let rechecking = false;
+  async function recheck() {
+    if (!execute || rechecking || !unreachable.size) return; rechecking = true;
+    try {
+      for (const n of [...unreachable]) {
+        if (!(await probe(n)).ok) continue;
+        unreachable.delete(n); const mine = (what, detail) => what === `${n} gNMI` || (what === 'salto' && detail === `${n} non raggiungibile`);
+        for (const x of log) if (!x.ok && mine(x.what, x.detail)) x.resolved = true;     // resta nel registro, ma non è più un errore in corso
+        const open = log.filter((x) => !x.ok && !x.resolved).pop(); lastError = open ? `${open.what}: ${open.detail}` : '';
+        note(true, `${n} gNMI`, 'di nuovo raggiungibile'); retries = 0; retryAt = 0; lastSig = null;
+      }
+    } finally { rechecking = false; }
+  }
   async function adminState(n, port) {                                   // legge lo stato attuale: si spegne solo ciò che è acceso
     if (!execute) return 'enable';
     const r = await rawRun(gnmic, G(n, 'get', '--path', `/configure/port[port-id=${port}]/admin-state`, '--format', 'flat'));
@@ -316,17 +332,19 @@ function create(rawCfg, opts = {}) {
     // Percorsi reali degli LSP letti dai router (aggiornati ogni pollMs): il Lab li passa al simulatore.
     observations() { return execute ? { ...obs } : {}; },
     poll: pollLsps,
+    recheck,
     // All'avvio: verifica i router e ripristina eventuali residui di un'esecuzione interrotta.
     init() {
       ready = (async () => {
         if (execute && cfg.nodes.length) { const m = await NET.detect(baseRun, G(cfg.nodes[0].id, 'get', '--path', '/state/system/oper-name', '--format', 'flat')); note(true, 'accesso ai router', m === 'docker' ? `via docker exec (container ${NET.gnmicContainer}/${NET.sshContainer}/router): l'host non raggiunge la rete di management` : 'diretto dall\'host'); }
         if (execute) for (const n of cfg.nodes) {
-          const r = await rawRun(gnmic, G(n.id, 'get', '--path', '/state/system/oper-name', '--format', 'flat'));
+          const r = await probe(n.id);
           if (!r.ok) { unreachable.add(n.id); note(false, `${n.id} gNMI`, r.err || 'non raggiungibile'); }
         }
         try { applied = { ...blank(), ...JSON.parse(fs.readFileSync(stateFile, 'utf8')) }; } catch (e) { /* nessun residuo */ }
         if (!empty()) { note(true, 'ripristino', 'residui di un\'esecuzione precedente: li annullo'); await apply(blank()); }
         if (execute && pollMs > 0) { await pollLsps().catch(() => {}); const t = setInterval(() => pollLsps().catch(() => {}), pollMs); if (t.unref) t.unref(); }
+        if (execute && pollMs > 0 && recheckMs > 0) { const t = setInterval(() => recheck().catch(() => {}), recheckMs); if (t.unref) t.unref(); }
       })();
       return ready;
     },
@@ -364,7 +382,7 @@ function create(rawCfg, opts = {}) {
       return { node: nodeId, query: rs.label, lines: c.lines, total: c.total, ...(c.truncated ? { truncated: `mostrate ${c.lines.length} righe su ${c.total}: restringi con un percorso /state/… più preciso` } : {}) };
     },
     status() {
-      return { mode: execute ? 'reale' : 'prova a secco', access: NET.mode, ok: errors === 0 || log.slice(-12).every((x) => x.ok), errors, lastError, unreachable: [...unreachable], locked: [...locked], retrying: retryAt > 0,
+      return { mode: execute ? 'reale' : 'prova a secco', access: NET.mode, ok: errors === 0 || log.slice(-12).every((x) => x.ok || x.resolved), errors, lastError, unreachable: [...unreachable], locked: [...locked], retrying: retryAt > 0,
         active: { ports: Object.keys(applied.ports).length, metrics: Object.keys(applied.metrics).length, netem: Object.keys(applied.netem).length, traffic: Object.keys(applied.traffic).length, sdp: Object.keys(applied.sdp).length, delay: Object.keys(applied.delay).length, agroup: Object.keys(applied.agroup).length },
         log: log.slice(-30).reverse() };
     }
