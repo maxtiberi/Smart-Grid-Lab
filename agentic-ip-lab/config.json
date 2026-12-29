@@ -51,7 +51,7 @@
   "degradeMaxLossPct": 20,
   "trafficScale": 0.01,
   "maxRealMbps": 30,
-  "realNote": "Iniezione REALE: link_down/bad_change e node_down spengono le porte via gNMI; link_degrade applica perdita di pacchetti (tc netem) fino al LOS; congestion avvia iperf3 SCADA→RTU1 in scala 1:100 (il percorso reale regge pochi Mbps); le metriche IS-IS dell'agente sono scritte sui router. CLAB_EXEC=0 = prova a secco.",
+  "realNote": "Iniezione REALE: link_down/bad_change e node_down spengono le porte via gNMI; link_degrade imposta una regola di perdita (tc netem, senza effetto sui pacchetti dei router SR-SIM) e al LOS spegne le porte; congestion avvia iperf3 SCADA→RTU1 in scala 1:100 (il percorso reale regge pochi Mbps); le metriche IS-IS dell'agente sono scritte sui router. CLAB_EXEC=0 = prova a secco.",
   "topologyFileNote": "Candidati in ordine: il primo che esiste è usato (disposizione nella home, poi disposizione del repository GitHub).",
   "resignalOnDelayChange": true
  },

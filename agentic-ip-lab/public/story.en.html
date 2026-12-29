@@ -563,7 +563,7 @@ td a{font-family:var(--mono);font-size:14px}
 
     <div class="two" style="margin-top:64px">
       <div class="prose rv">
-        <p><strong>Real failures, safely.</strong> When you cause a failure in the interface, the lab really does it: ports are shut via gNMI, <code>tc netem</code> adds loss, delay or jitter, and <code>iperf3</code> floods the SCADA channel. Every action is recorded and reversible. Reset, “Repair” or simply stopping the server puts the network back as it was.</p>
+        <p><strong>Real failures, safely.</strong> When you cause a failure in the interface, the lab really does it: ports are shut via gNMI, the delay of a link is changed in IS-IS so that paths are really recomputed, and <code>iperf3</code> floods the SCADA channel. Packet loss, latency and jitter values are computed by the simulator: the simulated routers bypass the Linux queue where <code>tc netem</code> would act. Every action is recorded and reversible. Reset, “Repair” or simply stopping the server puts the network back as it was.</p>
       </div>
       <div class="prose rv d1">
         <p><strong>Sometimes the best action is none.</strong> When latency rises on L3, Flex-Algo and the LSP re-computation already move the teleprotection to the 1.3 ms path via SR1-ACC1 and SR1-ACC2. The agent waits, verifies and documents. It changes the network only when the network cannot fix itself.</p>

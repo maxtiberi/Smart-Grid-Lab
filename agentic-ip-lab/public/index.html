@@ -838,7 +838,7 @@ function drawReal(){
   const a=r.active,n=a.ports+a.metrics+a.netem+a.traffic,live=r.mode==='reale',bad=!r.ok||r.unreachable.length||(r.locked&&r.locked.length);
   const txt=(r.locked&&r.locked.length)?`IN ATTESA · sessione MD-CLI esclusiva su ${r.locked.join(', ')}`:bad?`errori (${r.errors})`:live?(n?`ATTIVO · ${[a.ports&&a.ports+' porte spente',a.metrics&&a.metrics+' metriche',a.netem&&a.netem+' perdite',a.traffic&&'traffico'].filter(Boolean).join(', ')}`:'ATTIVO · nessun guasto sul lab'):'PROVA A SECCO';
   setHTML(el,`<span class="led ${bad?'crit':live?'good':'warn'}" aria-hidden="true"></span>${esc(txt)}`);
-  hint.textContent=live?'I guasti sono iniettati sui router reali del lab (gNMI, tc netem, iperf3) e si annullano con Ripara, Reset o all\'uscita del server.':'Prova a secco: nessun comando viene eseguito sul lab (CLAB_EXEC=0).';
+  hint.textContent=live?'I guasti sono iniettati sui router reali del lab (gNMI, iperf3) e si annullano con Ripara, Reset o all\'uscita del server. Perdita, latenza e jitter dei pacchetti sono calcolati dal simulatore: la regola tc netem non agisce sul traffico dei router.':'Prova a secco: nessun comando viene eseguito sul lab (CLAB_EXEC=0).';
   if(r.locked&&r.locked.length)hint.textContent='ATTENZIONE: su '+r.locked.join(', ')+' c\'è una sessione MD-CLI in modalità esclusiva: le modifiche via gNMI sono rifiutate e il guasto NON è sui router. Chiudi la sessione (discard / quit-config): il driver riprova da solo ogni pochi secondi.';
   else if(bad)hint.textContent+=' '+(r.unreachable.length?'Router non raggiungibili: '+r.unreachable.join(', ')+'. ':'')+(r.lastError?'Ultimo errore: '+r.lastError:'');
 }

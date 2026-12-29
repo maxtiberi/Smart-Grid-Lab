@@ -309,11 +309,13 @@ Il riavvio interrompe il GOOSE per qualche secondo e ferma il carico di fondo.
 |---|---|
 | taglio fibra, change errato | `admin-state disable` delle due porte (gNMI) |
 | nodo spento | spegne tutte le porte del nodo, comprese le SAP verso RTU/SCADA (il management resta su) |
-| degrado ottico | perdita di pacchetti crescente (`tc netem`) sulle interfacce, poi perdita di segnale |
+| degrado ottico | regola di perdita crescente (`tc netem`) sulle interfacce, senza effetto sui pacchetti (vedi sotto), poi porte spente |
 | picco di traffico SCADA | `iperf3` SCADA → RTU1 in scala 1:100 (tetto 30 Mbit/s) |
-| aumento di latenza / jitter | `tc netem delay` (con coda ampia sopra i 500 ms) + ritardo statico dell'interfaccia (`if-attribute delay static`) + admin-group `high-jitter` oltre soglia; poi `resignal` esplicito degli LSP |
+| aumento di latenza / jitter | regola `tc netem delay`, senza effetto sui pacchetti (vedi sotto) + ritardo statico dell'interfaccia (`if-attribute delay static`) + admin-group `high-jitter` oltre soglia; poi `resignal` esplicito degli LSP |
 | metrica IS-IS dell'agente | scritta sui due router, cancellata al rollback |
 | SDP/LSP dell'agente | solo le deviazioni dalla base (percorso primario spento, SDP su `sr-isis`), in una richiesta atomica |
+
+> **Limite noto (29 dicembre 2026): perdita, ritardo e jitter di `tc netem` non raggiungono i pacchetti dei router.** Le regole risultano impostate, ma i router SR-SIM trasmettono saltando la coda di Linux. Misura su L3 con 50 ms per verso: RTT minimo invariato (circa 1 ms, attesi 100 ms) e 0 pacchetti contati dalla coda; sugli altri collegamenti, che usano lo stesso metodo, è molto probabile ma non misurato. Causa probabile, non dimostrata: l'opzione `PACKET_QDISC_BYPASS` dei socket usati da SR-SIM. Restano reali porte spente, metriche, ritardo dichiarato a IS-IS (quindi il ricalcolo degli LSP), admin-group e traffico `iperf3`; il valore di perdita, latenza e jitter mostrato dalla demo è calcolato dal simulatore.
 
 - **Sicurezza:** tutto è reversibile e tracciato in `agentic-ip-lab/.lab-state.json`; si toccano solo porte e metriche cambiate dal driver (una porta già spenta dall'operatore non viene toccata né riaccesa). Reset, «Ripara» e l'uscita del server (`SIGINT`/`SIGTERM`) ripristinano il lab; all'avvio vengono annullati i residui di un'esecuzione interrotta. Non esegue mai `docker stop` né `admin save`. Dopo un crash: `node bin/restore-lab.js` (o `--force`). `CLAB_EXEC=0 node server.js` = prova a secco, senza comandi.
 - **Percorso reale degli LSP:** in modalità reale il driver legge ogni 5 s gli hop effettivi dei due LSP dai router e la dashboard li mostra come «letti dal router» (altrimenti «simulati»). Se il router non ricalcola lo dice.
@@ -488,6 +490,7 @@ Prima di fermare Agentic IP Lab con un guasto attivo usa `SIGTERM` (non `kill -9
 | Tema | Cosa | Effetto / cosa fare |
 |---|---|---|
 | **Licenza** | la licenza SR-SIM (`license.txt`, «Standard», `TiMOS-[BC]-25.*`) **è stata rinnovata: valida fino al 10 febbraio 2027** (`show system license`) | dopo la scadenza i router non ripartono: rinnovarla prima |
+| Perdita, ritardo e jitter (`tc netem`) | le regole si impostano ma non raggiungono i pacchetti dei router SR-SIM (misurato su L3, §9) | i valori della demo sono del simulatore; sono reali porte spente, metriche e ritardo dichiarato a IS-IS |
 | Prestazioni | ~1000 pacchetti/s per porta d'ingresso (§8) | banda massima ~12 Mbit/s con pacchetti da 1514 byte |
 | Segment Routing | _Risolto il 1 dicembre 2026:_ SR1-ACC2 aveva il Node-SID mancante, ora ha 20004 (config salvata sul router e in `saved-configs/`). L'originale è in `saved-configs/orig-pre-pce/` | — |
 | Nomi interfaccia | su SR1-ACC2 l'interfaccia `TO-DC1` è collegata a **dc2**; su SR1-ACC1 l'interfaccia verso ACCESS1-1 si chiama `TO-ACCESS-1-1` (con trattino in più) | solo estetico, ma attenzione negli script che usano i nomi |
