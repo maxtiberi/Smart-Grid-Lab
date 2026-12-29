@@ -17,16 +17,29 @@ const { pingHost, dockerContainerRunning, gnmicAllPortStates, MPLS_LINKS, gnmicP
 const { PCE_CFG, PCE_URL, PCE_ENABLED, proxyPce } = require('./lib/pce-proxy');
 const SERVICES = require('./services');
 const CLI = require('./lib/cli');
+const { crossSite } = require('./lib/origin');
 const SCADA = require('./lib/scada');
 const SCEN = require('./scenarios')({ pceUrl: PCE_URL, enabled: PCE_ENABLED, mplsCfg: MPLS_CFG, NET, scenariosFile: PCE_CFG.scenariosFile });
 
 
-// Create HTTP server
-const server = http.createServer(async (req, res) => {
-    // Enable CORS
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+// Create HTTP server. Un errore in una richiesta riceve una risposta d'errore e non ferma il processo.
+const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch((err) => {
+        const bad = err.code === 'ERR_INVALID_URL' || err instanceof URIError;
+        if (!bad) console.error(`[http] ${req.method} ${req.url}:`, err);
+        if (res.headersSent) return res.destroy();
+        res.writeHead(bad ? 400 : 500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: bad ? 'indirizzo non valido' : err.message }));
+    });
+});
+
+async function handleRequest(req, res) {
+    // Nessuna intestazione CORS: le pagine sono servite da qui, gli altri siti non devono leggere le risposte
+    if (crossSite(req)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'richiesta da un altro sito rifiutata' }));
+        return;
+    }
 
     // Handle preflight requests
     if (req.method === 'OPTIONS') {
@@ -289,7 +302,6 @@ const server = http.createServer(async (req, res) => {
 
             res.writeHead(200, {
                 'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*',
                 'Cache-Control': 'no-store',
             });
             res.end(JSON.stringify({
@@ -495,7 +507,6 @@ const server = http.createServer(async (req, res) => {
             'Content-Type':                'text/event-stream',
             'Cache-Control':               'no-cache',
             'Connection':                  'keep-alive',
-            'Access-Control-Allow-Origin': '*',
             'X-Accel-Buffering':           'no',  // disable nginx proxy buffering
         });
         res.flushHeaders();
@@ -628,7 +639,7 @@ const server = http.createServer(async (req, res) => {
             res.end(data);
         });
     }
-});
+}
 
 // Kill orphan subscription processes when this process exits so the next
 // start begins with a clean slate (no accumulated connection-slot leak).

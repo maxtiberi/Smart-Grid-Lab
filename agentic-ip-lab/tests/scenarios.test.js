@@ -180,7 +180,7 @@ const reference = live || JSON.parse(fs.readFileSync(LT.fixture, 'utf8'));
       if (cmd.endsWith('gnmic') && j.includes('admin-state') && args.includes('get')) return { ok: true, out: `configure/port[port-id=x]/admin-state: ${o.prev || 'enable'}\n`, err: '' };
       if (o.stateOut && cmd.endsWith('gnmic') && args.includes('get') && j.includes('/state/') && !j.includes('oper-name')) return { ok: true, out: o.stateOut, err: '' };
       if (cmd === 'docker' && args[0] === 'inspect') return { ok: true, out: '4242\n', err: '' };
-      if (o.failWhen && o.failWhen(cmd, args)) return { ok: false, out: '', err: o.failErr || 'SVCMGR #7720 (prova)' };
+      if (o.failWhen && o.failWhen(cmd, args)) return { ok: false, out: '', err: o.failErr || 'SVCMGR #7720 (prova)', code: o.failCode, silent: o.failSilent };
       return { ok: true, out: '', err: '' }; };
     const drv = require('../lib/drivers/clab').create(cfg, { execute: o.execute !== false, run, stateFile: sf, retryMs: o.retryMs, resignalWaitMs: o.resignalWaitMs !== undefined ? o.resignalWaitMs : 0, resignal: o.resignal, pollMs: 0, net: o.net });
     return { drv, calls, sf, lab: new Lab(cfg, { driver: drv }), txt: () => calls.map((c) => c.join(' ')).join('\n'), sets: () => calls.filter((c) => c.includes('set')).map((c) => c.join(' ')) };
@@ -774,6 +774,43 @@ const reference = live || JSON.parse(fs.readFileSync(LT.fixture, 'utf8'));
       const dash = await (await get('/api/dashboard')).json(); assert(typeof dash.up === 'boolean' && typeof dash.pce === 'boolean', '/api/dashboard');
       const tr = await new Promise((ok) => require('http').get({ host: '127.0.0.1', port, path: '/design/../server.js' }, (res) => { res.resume(); ok(res.statusCode); }));
       assert(tr === 403 || tr === 404 || tr === 400, 'traversal: ' + tr);
+    } finally { srv.kill(); }
+  });
+  await t('driver reale: se la rimozione di netem o traffico fallisce, il disturbo resta registrato e si ritenta', async () => {
+    let on = false; const m = mkDrv({ retryMs: 0, failErr: 'sudo: a password is required', failWhen: (cmd, args) => on && (args.includes('del') || args.includes('pkill')) });
+    await m.drv.init(); m.lab.inject('latency_up', 'L3', { ms: 50 }); m.lab.inject('congestion'); await m.drv.idle();
+    assert.strictEqual(m.drv.status().active.netem, 2); assert.strictEqual(m.drv.status().active.traffic, 1);
+    on = true; m.lab.clear('latency_up', 'L3'); m.lab.clear('congestion'); await m.drv.idle();
+    let st = m.drv.status(); assert(st.errors >= 3 && !st.log.some((x) => x.detail === 'già assente'), JSON.stringify(st.log));
+    assert.strictEqual(st.active.netem, 2); assert.strictEqual(st.active.traffic, 1);
+    assert.strictEqual(Object.keys(JSON.parse(fs.readFileSync(m.sf, 'utf8')).netem).length, 2, 'la traccia resta nel file di stato');
+    on = false; m.lab.sync(); await m.drv.idle(); st = m.drv.status(); assert.strictEqual(st.active.netem + st.active.traffic, 0, 'al tentativo successivo si completa');
+  });
+  await t('driver reale: se netem non si applica non risulta applicato', async () => {
+    const m = mkDrv({ failErr: 'sudo: a password is required', failWhen: (cmd, args) => args.includes('netem') }); await m.drv.init(); m.lab.inject('latency_up', 'L3', { ms: 50 }); await m.drv.idle();
+    assert.strictEqual(m.drv.status().active.netem, 0); assert(m.drv.status().errors >= 2);
+  });
+  await t('driver reale: «già assente» solo se la risposta lo dice', async () => {
+    const { alreadyGone: g } = require('../lib/drivers/clab'), tc = ['tc', 'qdisc', 'del'], pk = ['exec', 'RTU1', 'pkill', '-x', 'iperf3'], del = ['set', '--delete', '/x'];
+    for (const e of ['Error: Cannot delete qdisc with handle of zero.', 'RTNETLINK answers: No such file or directory']) assert(g('sudo', tc, { err: e }), e);
+    for (const e of ['sudo: a password is required', 'Command failed: sudo -n nsenter', 'Error response from daemon: No such container: dc1']) assert(!g('sudo', tc, { err: e }), e);
+    assert(g('docker', pk, { err: 'Command failed: docker exec', code: 1, silent: true })); assert(!g('docker', pk, { err: 'Error response from daemon: No such container', code: 1, silent: false }));
+    assert(g('gnmic', del, { err: 'rpc error: code = NotFound desc = path does not exist' })); assert(!g('gnmic', del, { err: 'rpc error: code = Unavailable desc = connection refused' }));
+  });
+  await t('server: indirizzi e parametri non validi ricevono 400, i comandi da altri siti 403, e il server resta in piedi', async () => {
+    const { spawn } = require('child_process'), http = require('http'), port = 3360 + (process.pid % 50);
+    const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DRIVER: 'sim' }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const req = (method, p, headers = {}, b) => new Promise((ok, ko) => { const r = http.request({ host: '127.0.0.1', port, method, path: p, headers }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }); r.on('error', ko); r.end(b && JSON.stringify(b)); });
+    try {
+      await new Promise((ok, ko) => { const to = setTimeout(() => ko(new Error('server non partito')), 8000); srv.stdout.on('data', (d) => { if (String(d).includes('Agentic IP Lab')) { clearTimeout(to); ok(); } }); });
+      for (const p of ['//', 'http://[']) assert.strictEqual(await req('GET', p), 400, p);
+      for (const ms of ['abc', -5, 1e9]) assert.strictEqual(await req('POST', '/api/inject', {}, { type: 'latency_up', target: 'L3', params: { ms } }), 400, String(ms));
+      const inj = { type: 'latency_up', target: 'L3', params: { ms: 20 } }, own = `127.0.0.1:${port}`;
+      assert.strictEqual(await req('POST', '/api/inject', { origin: 'https://evil.example', 'content-type': 'text/plain' }, inj), 403);
+      assert.strictEqual(await req('POST', '/mcp', { 'sec-fetch-site': 'cross-site' }, {}), 403);
+      assert.strictEqual(await req('POST', '/api/inject', { origin: `http://${own}`, 'sec-fetch-site': 'same-origin' }, inj), 200);
+      assert.strictEqual(await req('POST', '/api/inject', {}, inj), 200, 'senza browser');
+      await new Promise((r) => setTimeout(r, 1500)); assert.strictEqual(await req('GET', '/api/state'), 200); assert.strictEqual(srv.exitCode, null);
     } finally { srv.kill(); }
   });
   for (const [n, r] of results) console.log((r === 'OK' ? '✔' : '✘'), n, r === 'OK' ? '' : r);
