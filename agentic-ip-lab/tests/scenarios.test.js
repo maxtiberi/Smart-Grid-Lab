@@ -193,6 +193,18 @@ const reference = live || JSON.parse(fs.readFileSync(LT.fixture, 'utf8'));
     assert.strictEqual(drv.status().active.ports, 2);
     lab.clear('link_down', 'L4'); await drv.idle(); assert.strictEqual(sets().filter((c) => c.includes('enable')).length, 2); assert.strictEqual(drv.status().active.ports, 0);
   });
+  await t('driver reale: un router che non rispondeva all\'avvio viene riprovato; quando torna, il guasto saltato si applica e lo stato torna ok', async () => {
+    const down = [mgmt('ACCESS1-2')], { drv, lab, sets } = mkDrv({ unreachable: down, retryMs: 1e9 }); await drv.init(); lab.inject('link_down', 'L4'); await drv.idle();
+    assert.deepStrictEqual(drv.status().unreachable, ['ACCESS1-2']); assert.strictEqual(drv.status().ok, false); assert.strictEqual(drv.status().active.ports, 1);
+    await drv.recheck(); assert.deepStrictEqual(drv.status().unreachable, ['ACCESS1-2'], 'ancora spento: resta segnalato');
+    down.length = 0; await drv.recheck(); lab.sync(); await drv.idle();
+    const st = drv.status(); assert.deepStrictEqual(st.unreachable, []); assert.strictEqual(st.active.ports, 2); assert(st.ok && !st.lastError, JSON.stringify(st.lastError));
+    assert(sets().some((c) => c.includes('disable') && c.includes(`${mgmt('ACCESS1-2')}:57400`)));
+  });
+  await t('driver reale: il ritorno di un router non nasconde un errore di altro tipo', async () => {
+    const down = [mgmt('SR1-ACC1')], { drv, lab } = mkDrv({ unreachable: down, retryMs: 1e9, failWhen: (c, a) => a.includes('disable') }); await drv.init(); lab.inject('link_down', 'L4'); await drv.idle();
+    down.length = 0; await drv.recheck(); const st = drv.status(); assert.deepStrictEqual(st.unreachable, []); assert.strictEqual(st.ok, false); assert(/porta/.test(st.lastError), st.lastError);
+  });
   await t('driver reale: node_down spegne tutte le porte del nodo, comprese le SAP verso RTU1 (e non il management)', async () => {
     const { drv, lab, sets } = mkDrv(); await drv.init(); lab.inject('node_down', 'ACCESS1-1'); await drv.idle();
     const d = sets().filter((c) => c.includes('disable')), ports = d.map((c) => c.match(/port-id=([\d/c]+)/)[1]).sort();
