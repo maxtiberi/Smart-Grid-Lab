@@ -309,24 +309,72 @@ const EN_JS = {
   diff: 'Differences with the running configuration (compare)', nodiff: 'no differences: already configured', vErr: 'validate', sel: 'select at least two sites', site: 'site',
 };
 const S = LANG === 'en' ? EN_JS : IT_JS;
-// messaggi del backend (in italiano): riscritti in inglese con poche regole
-const tr = I18N.rules([
-  [/^LSP (\S+) già presente$/, 'LSP $1 already present'], [/^LSP (\S+) creata dal PCE \((.+)\)$/, 'LSP $1 created by the PCE ($2)'],
-  [/^(\S+): applico (\d+) comandi \((.*)\)$/, '$1: applying $2 commands ($3)'], [/^(\S+): commit eseguito \((.*)\)$/, (m, n, d) => `${n}: committed (${d.replace('righe cambiate', 'lines changed').replace('nessuna differenza', 'no differences')})`],
+// messaggi del backend (in italiano): riscritti in inglese con regole. L'ordine conta: vale la prima che corrisponde.
+// test/services-en.test.js controlla che i messaggi di services.js abbiano tutti la loro regola.
+const trRule = I18N.rules([
+  // registro operazioni
+  [/^LSP (\S+) già presente$/, 'LSP $1 already present'], [/^LSP (\S+) creata dal PCE \((.+), metrica (\S+)\)$/, 'LSP $1 created by the PCE ($2, metric $3)'],
+  [/^LSP (\S+) non creata$/, 'LSP $1 not created'], [/^LSP (\S+): cancellata$/, 'LSP $1: deleted'],
+  [/^(\S+): applico (\d+) comandi \((.*)\)$/, (m, n, c, l) => `${n}: applying ${c} commands (${l.split(', ').map(x => S.layer[x] || x).join(', ')})`],
+  [/^(\S+): commit eseguito \((.*)\)$/, (m, n, d) => `${n}: committed (${d.replace('righe cambiate', 'lines changed').replace('nessuna differenza', 'no differences')})`],
   [/^(\S+): rollback (eseguito|fallito)$/, (m, n, r) => `${n}: rollback ${r === 'eseguito' ? 'done' : 'failed'}`],
   [/^servizio (\S+) salvato nel registro \((.*)\)$/, 'service $1 saved in the registry ($2)'], [/^servizio (\S+) tolto dal registro$/, 'service $1 removed from the registry'],
+  [/^servizio (\S+) non presente nel registro$/, 'service $1 is not in the registry'],
   [/^destinazioni EVPN non ancora risolte: reset della sessione BGP EVPN tra i siti$/, 'EVPN destinations not resolved yet: resetting the BGP EVPN session between the sites'],
-  [/^(\S+): servizio (\w+)(, tunnel (.*))?$/, (m, n, s, x, t) => `${n}: service ${s}${t ? ', tunnel ' + t : ''}`],
+  [/^(\S+): servizio rimosso$/, '$1: service removed'], [/^(\S+): (\S+) rimossa$/, '$1: $2 removed'],
+  [/^(\S+): servizio (\w+|\?)(, tunnel (.*))?$/, (m, n, s, x, t) => `${n}: service ${s}${t ? ', tunnel ' + t : ''}`],
   [/^ping (\S+) → (\S+) su VLAN (\d+): (riuscito|non passa)$/, (m, a, b, v, r) => `ping ${a} → ${b} on VLAN ${v}: ${r === 'riuscito' ? 'succeeded' : 'fails'}`],
-  [/^(\S+): servizio rimosso$/, '$1: service removed'], [/^(\S+): (\S+) rimossa$/, '$1: $2 removed'], [/^LSP (\S+): cancellata$/, 'LSP $1: deleted'],
+  // controlli sulla richiesta
+  [/^nome non valido: lettere, .*$/, 'invalid name: letters, digits, - and _ (max 40), it must start with a letter or a digit'],
+  [/^il servizio «(.*)» è protetto e non può essere gestito da qui$/, 'the service «$1» is protected and cannot be managed from here'],
+  [/^tipo: vpls oppure evpn$/, 'type: vpls or evpn'], [/^VLAN tra 2 e 4094$/, 'VLAN between 2 and 4094'], [/^service-id non valido$/, 'invalid service-id'],
+  [/^il VPLS classico usa SDP, .*$/, 'classic VPLS uses SDPs, which cannot be bound to the PCE LSPs: to use the PCE choose EVPN'],
+  [/^servono almeno due siti$/, 'at least two sites are needed'], [/^siti ripetuti$/, 'repeated sites'],
+  [/^sito (.*) non consentito \(ammessi: (.*)\)$/, 'site $1 not allowed (allowed: $2)'], [/^indirizzo (.*) non valido \(formato (.*)\)$/, 'invalid address $1 (format $2)'],
+  [/^nella v1 il VPLS classico collega esattamente due siti$/, 'in v1 classic VPLS connects exactly two sites'],
+  [/^service-id (\d+) già usato dal servizio (.*)$/, 'service-id $1 already used by the service $2'], [/^VLAN (\d+) già usata dal servizio (.*)$/, 'VLAN $1 already used by the service $2'],
+  [/^(\S+): service-id (\d+) già usato da (.*)$/, '$1: service-id $2 already used by $3'], [/^(\S+): la VLAN (\d+) è già usata \((.*)\)$/, '$1: VLAN $2 is already used ($3)'],
+  [/^il PCE non risponde: .*$/, 'the PCE does not answer: start the lab with the PCE or choose the SR-ISIS transport'],
+  [/^(\S+): manca il template "(.*)" \(lab senza PCE\)$/, '$1: the template "$2" is missing (lab without PCE)'],
+  // sessioni con i router
+  [/^(\S+): configurazione non letta \((.*)\)$/, (m, n, w) => `${n}: configuration not read (${tr(w)})`],
+  [/^tempo scaduto$/, 'timed out'], [/^nessuna risposta$/, 'no answer'],
+  [/^tempo scaduto: esito di «(.*)» sconosciuto, controlla il router$/, 'timed out: the result of «$1» is unknown, check the router'],
+  [/^il router non ha confermato «(.*?)»: (.*)$/, (m, c, w) => `the router did not confirm «${c}»: ${tr(w)}`],
+  [/^(.*) — sul router è aperta una sessione di configurazione ESCLUSIVA: .*$/, '$1 — an EXCLUSIVE configuration session is open on the router: close it (commit or quit-config) and retry'],
+  // note dell'anteprima e descrizione del servizio di esempio del repository
+  [/^(\S+) in dot1q; il VPLS (\S+) \(GOOSE\) passa al SAP :\* .*$/, '$1 in dot1q; the VPLS $2 (GOOSE) moves to SAP :* (short GOOSE interruption)'],
+  [/^sessione BGP EVPN verso gli altri siti \(condivisa\)$/, 'BGP EVPN session to the other sites (shared)'],
+  [/^le LSP del PCE portano il tag "PCE"; .*$/, 'the PCE LSPs carry the "PCE" tag; 3+3 label stack (with 5+3 the service goes into LabelStackLimit)'],
+  [/^VPLS (\d+) in EVPN-MPLS, (.*), trasporto (.*)$/, (m, i, d, t) => `VPLS ${i} in EVPN-MPLS, ${d}, transport ${t.replace('LSP del PCE (tag PCE)', 'PCE LSPs (PCE tag)')}`],
+  [/^VPLS (\d+) classico: SDP (\d+) su SR-ISIS verso (\S+), etichette statiche (.*)$/, 'classic VPLS $1: SDP $2 over SR-ISIS to $3, static labels $4'],
+  [/^VLAN (\d+) tra (\S+) e (\S+) su LSP del PCE \(migrato da (.*)\)$/, 'VLAN $1 between $2 and $3 over PCE LSPs (migrated from $4)'],
+  // risposte HTTP
+  [/^non trovato$/, 'not found'], [/^JSON non valido$/, 'invalid JSON'], [/^job sconosciuto$/, 'unknown job'], [/^servizio sconosciuto$/, 'unknown service'],
+  [/^metodo non consentito$/, 'method not allowed'], [/^indirizzo non valido$/, 'invalid address'], [/^richiesta da un altro sito rifiutata$/, 'request from another site refused'],
+  [/^topologia non disponibile (.*)$/, 'topology not available $1'],
+  // errori del pce-bridge nella creazione o cancellazione di una LSP (stesse regole di pce.html)
+  [/^nome non valido: usa lettere, .*$/, 'invalid name: use letters, digits, . _ - (max 40)'], [/^(headend|endpoint|waypoint) "(.*)" sconosciuto$/, 'unknown $1 "$2"'],
+  [/^TED non disponibile .*$/, 'TED unavailable (BGP-LS not active)'], [/^nessuna sessione PCEP attiva e sincronizzata con (.+)$/, 'no active, synchronised PCEP session with $1'],
+  [/^esiste già una policy gestita con nome "(.*)"$/, 'a managed policy named "$1" already exists'],
+  [/^il router (.+) ha già una LSP di nome "(.*)" \(non gestita dal bridge\)$/, 'router $1 already has an LSP named "$2" (not managed by the bridge)'],
+  [/^Pola ha rifiutato la policy: (.*)$/, 'Pola rejected the policy: $1'], [/^Pola non riesce a cancellare la policy: (.*)$/, 'Pola cannot delete the policy: $1'],
+  [/^la LSP "(.*)" non è gestita dal PCE: non viene toccata$/, 'LSP "$1" is not managed by the PCE: it is left untouched'],
 ]);
+// messaggi composti: più errori uniti da «; », oppure «router: errore» e «LSP nome: errore»
+function tr(m) {
+  m = String(m); if (LANG !== 'en') return m;
+  const t = trRule(m); if (t !== m) return t;
+  if (m.includes('; ')) return m.split('; ').map(tr).join('; ');
+  const p = /^((?:LSP )?\S+: )(.+)$/.exec(m); return p ? p[1] + tr(p[2]) : m;
+}
 
 // ── utilità ──
 const $ = id => document.getElementById(id);
 const esc = TopoMap.esc;
 async function api(path, opt) {
   const r = await fetch('/api/services' + path, opt); let j = null; try { j = await r.json(); } catch {}
-  if (!r.ok && r.status !== 202) throw new Error((j && j.error) || 'HTTP ' + r.status);
+  if (!r.ok && r.status !== 202) throw new Error(j && j.error ? tr(j.error) : 'HTTP ' + r.status);
   return j;
 }
 const seg = (id) => ({ get: () => $(id).querySelector('[aria-pressed="true"]').dataset.v,
@@ -347,7 +395,7 @@ function drawList(M) {
   const html = !services.length ? `<div class="empty">${S.noSvc}</div>` : `<table><thead><tr>${S.cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${services.map(s => {
     const P = svcPath(s, M.geo), d = P.dirs[0], ok = P.dirs.length && P.dirs.every(x => x.viaLsp);
     const st = !P.pce ? '<span class="tag">SR-ISIS</span>' : !MAP.state ? `<span class="tag">${MS.unknown}</span>` : ok ? `<span class="tag up">${MS.active}</span>` : `<span class="tag down">${MS.noLsp}</span>`;
-    return `<tr class="row${SEL.svc === s.name ? ' sel' : ''}" data-svc="${esc(s.name)}"><td class="name"><span class="sw" style="background:${svcColor(s)}"></span>${esc(s.name)}${s.description ? `<span class="sub">${esc(s.description)}</span>` : ''}</td>
+    return `<tr class="row${SEL.svc === s.name ? ' sel' : ''}" data-svc="${esc(s.name)}"><td class="name"><span class="sw" style="background:${svcColor(s)}"></span>${esc(s.name)}${s.description ? `<span class="sub">${esc(tr(s.description))}</span>` : ''}</td>
       <td><span class="tag ${s.type}">${s.type.toUpperCase()}</span></td><td class="mono">${s.vlan}</td><td class="mono">${s.service_id}</td>
       <td><span class="tag ${s.transport === 'pce' ? 'pce' : ''}">${s.transport === 'pce' ? 'PCE · ' + esc(s.metric) : 'SR-ISIS'}</span></td>
       <td>${st}${d && d.hops.length ? `<span class="path">${esc(d.hops.join(' → '))}${d.viaLsp ? '' : ' ' + MS.est}</span>` : ''}</td>
@@ -405,9 +453,9 @@ function renderPreview(p) {
   for (const [node, layers] of Object.entries(p.routers)) {
     const dr = (p.dryRun || {})[node];
     h += `<h3>${S.router} ${esc(node)} ${dr ? (dr.ok ? '<span class="tag ok">validate ✓</span>' : '<span class="tag ko">validate ✗</span>') : ''}</h3>`;
-    for (const l of layers) h += `<div class="layer ${l.layer}"><h4>${esc(S.layer[l.layer] || l.layer)}</h4><div class="note">${esc(l.note)}</div><pre>${esc(l.cmds.join('\n'))}</pre></div>`;
+    for (const l of layers) h += `<div class="layer ${l.layer}"><h4>${esc(S.layer[l.layer] || l.layer)}</h4><div class="note">${esc(tr(l.note))}</div><pre>${esc(l.cmds.join('\n'))}</pre></div>`;
     if (dr) {
-      if (dr.errors.length) h += `<div class="err-list">${dr.errors.map(e => `<div>✗ ${esc(e)}</div>`).join('')}</div>`;
+      if (dr.errors.length) h += `<div class="err-list">${dr.errors.map(e => `<div>✗ ${esc(tr(e))}</div>`).join('')}</div>`;
       h += `<details ${dr.diff.length ? 'open' : ''}><summary>${S.diff}</summary><pre>${dr.diff.length ? dr.diff.map(l => `<span class="${l.trim().startsWith('+') ? 'p' : 'm'}">${esc(l)}</span>`).join('\n') : S.nodiff}</pre></details>`;
     }
   }
@@ -736,6 +784,7 @@ const trCli = I18N.rules([
   [/^ping: count al massimo (\d+)$/, 'ping: count at most $1'], [/^ping: opzioni interval\/rapid non ammesse$/, 'ping: interval/rapid not allowed'],
   [/^router sconosciuto: (.*)$/, 'unknown router: $1'], [/^(\S+): un altro comando è in corso$/, '$1: another command is running'],
   [/^token mancante o errato$/, 'missing or wrong token'], [/^terminale disattivato.*$/, 'terminal disabled (config.json «cli.enabled»)'],
+  [/^metodo non ammesso$/, 'method not allowed'], [/^richiesta non valida$/, 'invalid request'], [/^richiesta da un altro sito rifiutata$/, 'request from another site refused'],
 ]);
 const SHOW_HINTS = ['show router isis 1 adjacency', 'show router interface', 'show router route-table', 'show router mpls sr-te-lsp', 'show router bgp summary',
   'show router pcep pcc', 'show service service-using', 'show service sdp-using', 'show port', 'show system information', 'show version', 'ping ', 'traceroute '];
@@ -813,7 +862,7 @@ const every = (fn, ms) => { const go = () => fn().finally(() => setTimeout(go, m
 (async function init() {
   I18N.init({ keys: EN, dict: EN_ATTR, title: 'Smart Grid — L2 services and SCADA' });
   try { TOPO = await TopoMap.load(); every(loadMapState, 10000); if (SC()) every(loadScada, 5000); }     // SCADA e mappa non dipendono dall'API dei servizi
-  catch (e) { $('list').innerHTML = `<div class="err-list pad">✗ ${esc(e.message)}</div>`; return; }
+  catch (e) { $('list').innerHTML = `<div class="err-list pad">✗ ${esc(tr(e.message))}</div>`; return; }
   try {
     META = await api('/meta');
     $('f-sid').value = META.next_service_id || '';
