@@ -327,7 +327,8 @@ def _is_transient_connect_error(msg: str) -> bool:
     return (
         "host is unreachable" in msg_lower or   # EHOSTUNREACH (errno 113)
         "ehostunreach" in msg_lower or
-        "network is unreachable" in msg_lower or  # ENETUNREACH  (errno 101)
+        "network is unreachable" in msg_lower or  # ENETUNREACH  (errno 101), glibc
+        "network unreachable" in msg_lower or     # the same with musl (Alpine, the SCADA container)
         "enetunreach" in msg_lower or
         "timed out" in msg_lower                  # connect timeout
     )
@@ -336,8 +337,10 @@ def _is_transient_connect_error(msg: str) -> bool:
 class Link:
     """The active link (NIC + service IP), shared by the sessions of all the RTUs."""
 
-    def __init__(self, args):
+    def __init__(self, args, names):
         self.args = args
+        self.names = set(names)    # all the RTUs
+        self.given_up = set()      # RTUs that ran out of attempts on the active link
         self.interfaces = [args.primary_if, args.backup_if]
         self.active_idx = 0
         self.generation = 0        # changes at every move
@@ -353,6 +356,7 @@ class Link:
             if generation != self.generation:
                 return False
             self.up.add(name)
+            self.given_up.discard(name)
             return True
 
     def session_down(self, name: str) -> None:
@@ -369,13 +373,21 @@ class Link:
                 or run_failover_script(self.args.failover_script, self.interfaces[idx]))
 
     def move(self, name: str, generation: int, idx: int, reason: str) -> bool:
-        """Move everything to interfaces[idx], unless another RTU is working on the
-        active link. True if the caller must reconnect on a different link."""
+        """Move everything to interfaces[idx], once every RTU has given up on the active
+        link: one that is working, or still trying, keeps it where it is. An unreachable
+        RTU therefore cannot take the link away from another that is connecting.
+        True if the caller must reconnect on a different link."""
         with self.lock:
             if generation != self.generation:
                 return True        # another RTU has already moved the link
             if self.up:
                 log(f"{reason}, but {', '.join(sorted(self.up))} is working on "
+                    f"{self.interfaces[self.active_idx]} — link not moved", name)
+                return False
+            self.given_up.add(name)
+            trying = self.names - self.given_up
+            if trying:
+                log(f"{reason}, but {', '.join(sorted(trying))} is still trying on "
                     f"{self.interfaces[self.active_idx]} — link not moved", name)
                 return False
             log(reason, name)
@@ -384,6 +396,7 @@ class Link:
                 return False
             self.active_idx = idx
             self.generation += 1
+            self.given_up.clear()
             # The kernel may have purged the routes of the old NIC.
             self.routes()
             return True
@@ -488,7 +501,7 @@ def main() -> int:
     except ValueError as e:
         ap.error(str(e))
 
-    link = Link(args)
+    link = Link(args, [name for name, _ in rtus])
     log(f"start: primary={args.primary_if} backup={args.backup_if} "
         f"target={','.join(f'{n}={ip}' for n, ip in rtus)} port={args.rtu_port} "
         f"primary-retries={args.primary_retries}")
