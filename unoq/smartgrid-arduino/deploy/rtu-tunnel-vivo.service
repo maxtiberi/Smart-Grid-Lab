@@ -1,0 +1,13 @@
+# Ping periodico nel tunnel, cosi' la RTU si ricollega da sola. Lo installa installa-tunnel-vivo.sh.
+[Unit]
+Description=Tiene vivo il tunnel della RTU verso il lab
+After=rtu-tunnel.service
+Wants=rtu-tunnel.service
+
+[Service]
+ExecStart=/bin/sh /opt/rtu/tunnel-vivo.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

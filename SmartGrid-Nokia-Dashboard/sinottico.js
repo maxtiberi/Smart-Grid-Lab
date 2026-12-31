@@ -248,10 +248,14 @@
 
         // SCADA: which uplink carries the session, if any.
         const sessionUp = has($('scada-svg-led'), 'mpls-led-ok');
-        const onBackup = sessionUp && has($('scada-eth1-link'), 'scada-link-active');
+        const onBackup = sessionUp && ['eth1', 'eth2'].some((n) => has($(`scada-${n}-link`), 'scada-link-active'));
         mapSvg.dataset.scada = !sessionUp ? 'idle' : onBackup ? 'backup' : 'primary';
-        setTag($('net-eth1-tag'), !sessionUp ? 'eth1' : onBackup ? 'eth1, in use as backup' : 'eth1, standby', onBackup ? 'is-backup' : '');
-        setTag($('net-eth2-tag'), !sessionUp ? 'eth2' : onBackup ? 'eth2, standby' : 'eth2, in use', sessionUp && !onBackup ? 'is-active' : '');
+        for (const n of ['eth1', 'eth2']) {
+            const isBackup = has($(`scada-${n}-link`), 'scada-link-backup');
+            const inUse = sessionUp && isBackup === onBackup;
+            setTag($(`net-${n}-tag`), !sessionUp ? n : !inUse ? `${n}, standby` : isBackup ? `${n}, in use as backup` : `${n}, in use`,
+                !inUse ? '' : isBackup ? 'is-backup' : 'is-active');
+        }
 
         // GOOSE path: redraw only when the hops or the "no path" notice change.
         const hops = [...mapSvg.querySelectorAll('#mpls-path-highlight line')];

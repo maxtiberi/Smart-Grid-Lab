@@ -79,8 +79,10 @@ failover.sh: service IP 192.168.200.1/24 now on eth2
 SCADA TCP up on eth2; sending STARTDT
 ```
 
-Restore the primary path and run `failover.sh eth1` inside the SCADA
-container to bring traffic back on the primary.
+A working session on the backup is left alone: to move it back, restore the primary
+path, run `failover.sh eth1` inside the SCADA container and restart `scada_server.py`.
+If the backup fails `--backup-retries` times in a row (default 2) the server returns to
+the primary by itself, so an outage of the RTU does not strand it on the backup.
 
 ## L2 reachability between SCADA and RTU-1
 

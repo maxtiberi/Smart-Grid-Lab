@@ -43,6 +43,9 @@ python3 scada/comando_quadro.py 192.168.1.86 chiudi    # in tensione: LED rossi
 python3 scada/comando_quadro.py 192.168.200.20 apri --sbo   # dal lab, con select-before-operate
 ```
 
+Dal Mac, dalla cartella del progetto, è più comodo `bash unoq/quadro/quadro.sh stato|apri|chiudi [--lab] [--sbo]`.
+Le prove complete sono in [test/PROVE.md](test/PROVE.md).
+
 ## Luci sul coperchio (Modulino Pixels)
 
 | LED | Significato |

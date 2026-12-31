@@ -143,7 +143,7 @@ Port 8850 of the RTUs is not reachable from the host: use `docker exec <RTU> wge
 ## 3. Topology
 
 ```
-                          SCADA  (eth2 primary → dc2, eth1 backup → dc1)
+                          SCADA  (eth1 primary → dc1, eth2 backup → dc2)
                          ┌──────┴──────┐
               dc1 ──────────── L8 ──────────── dc2          CORE          10.0.0.1 / 10.0.0.2
                │                                │
@@ -193,8 +193,8 @@ Port 8850 of the RTUs is not reachable from the host: use `docker exec <RTU> wge
 | RTU1 | eth2 | 192.168.200.20/29 | ACCESS1-1 `1/1/c4/1` | SCADA (VPRN 200) |
 | RTU2 | eth1 | 192.168.100.4/24 | ACCESS1-3 `1/1/c3/1` | teleprotection (VPLS 100) |
 | RTU2 | eth2 | 192.168.200.10/29 | ACCESS1-3 `1/1/c4/1` | **not served** (no VPRN on ACCESS1-3) |
-| SCADA | eth2 | 192.168.200.1/29 | dc2 `1/1/c3/1` | primary |
-| SCADA | eth1 | — | dc1 `1/1/c3/1` | backup (failover) |
+| SCADA | eth1 | 192.168.200.1/29 | dc1 `1/1/c3/1` | primary |
+| SCADA | eth2 | — | dc2 `1/1/c3/1` | backup (failover) |
 
 ## 4. Network: control plane and services
 

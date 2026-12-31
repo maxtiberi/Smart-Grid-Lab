@@ -46,8 +46,8 @@ from iec104 import (
 
 DEFAULT_RTU_IP     = os.environ.get("SCADA_RTU_IP",     "192.168.200.20")
 DEFAULT_RTU_PORT   = int(os.environ.get("SCADA_RTU_PORT", "2404"))
-DEFAULT_PRIMARY    = os.environ.get("SCADA_PRIMARY_IF",  "eth2")
-DEFAULT_BACKUP     = os.environ.get("SCADA_BACKUP_IF",   "eth1")
+DEFAULT_PRIMARY    = os.environ.get("SCADA_PRIMARY_IF",  "eth1")
+DEFAULT_BACKUP     = os.environ.get("SCADA_BACKUP_IF",   "eth2")
 DEFAULT_SVC_IP     = os.environ.get("SCADA_SVC_IP",      "192.168.200.1")
 DEFAULT_SVC_CIDR   = int(os.environ.get("SCADA_SVC_CIDR", "29"))
 DEFAULT_FAILOVER   = os.environ.get("SCADA_FAILOVER_SH",
@@ -187,12 +187,13 @@ def run_session(local_iface: str, rtu_ip: str, rtu_port: int) -> None:
     K_ACK = 8
 
     # --- STARTDT handshake ---
-    send_with_timeout(sock, build_u_frame(U_STARTDT_ACT), T1_TIMEOUT)
+    # OSError also covers ENETUNREACH/EHOSTUNREACH, which are not ConnectionError
     try:
+        send_with_timeout(sock, build_u_frame(U_STARTDT_ACT), T1_TIMEOUT)
         kind, fields, _ = recv_one_frame(sock, buf, time.monotonic() + T1_TIMEOUT)
-    except (TimeoutError, ConnectionError) as e:
+    except OSError as e:
         sock.close()
-        raise SessionFailed(f"STARTDT_CON not received: {e}")
+        raise SessionFailed(f"STARTDT handshake failed: {e}")
     if kind != "U" or fields["function"] != U_STARTDT_CON:
         sock.close()
         raise SessionFailed(f"expected STARTDT_CON, got {kind} {fields}")
@@ -257,6 +258,8 @@ def run_session(local_iface: str, rtu_ip: str, rtu_port: int) -> None:
                 if unacked_in >= K_ACK:
                     sock.sendall(build_s_frame(recv_seq))
                     unacked_in = 0
+    except OSError as e:   # any network error ends the session, never the program
+        raise SessionFailed(f"network error: {e}")
     finally:
         try:
             sock.close()
@@ -300,6 +303,10 @@ def main() -> int:
                          "before committing to permanent failover (default: 5). "
                          "Hard failures (TCP reset, STARTDT timeout) always "
                          "trigger immediate failover regardless of this value.")
+    ap.add_argument("--backup-retries", type=int, default=2,
+                    help="Consecutive failed attempts on the backup before going back to "
+                         "the primary (default: 2). Without this an outage of the RTU itself "
+                         "would strand the session on a backup path that may not be usable.")
     ap.add_argument("--rtu-subnet", default=DEFAULT_RTU_SUBNET,
                     help="RTU subnet CIDR reachable via --gateway (default: 192.168.200.16/29)")
     ap.add_argument("--gateway", default=DEFAULT_GW,
@@ -314,10 +321,17 @@ def main() -> int:
     # Reset to 0 after any successful session.  Reaching primary_retries triggers
     # real failover even for transient errors (avoids stuck-on-primary forever).
     primary_transient_fails = 0
+    backup_fails = 0
 
     log(f"start: primary={args.primary_if} backup={args.backup_if} "
         f"target={args.rtu_ip}:{args.rtu_port} "
         f"primary-retries={args.primary_retries}")
+
+    # ── Startup address ──────────────────────────────────────────────────────
+    # After a restart the service IP may still sit on the other NIC (left there by an
+    # earlier failover): connecting from the primary without it can only time out.
+    if not args.no_failover_script:
+        run_failover_script(args.failover_script, args.primary_if)
 
     # ── Startup route ────────────────────────────────────────────────────────
     # Ensure the L3VPN path to the RTU subnet exists before the first connect
@@ -344,8 +358,9 @@ def main() -> int:
             log("interrupted")
             return 0
 
-        # Failover policy: primary → backup is a ONE-WAY transition.
-        # Once on backup, stay on backup and keep retrying — never auto-flip back.
+        # Failover policy: a working session on the backup is never interrupted, but
+        # after --backup-retries failed attempts there we go back to the primary, so an
+        # outage of the RTU (not of the line) recovers by itself on the preferred path.
         # Manual failback: run  failover.sh <primary-if>  inside the container,
         # then restart this process.
         if active_idx == 0:
@@ -387,6 +402,7 @@ def main() -> int:
                     continue          # stay on primary_idx=0, try again
 
             active_idx = 1
+            backup_fails = 0
 
             # ── Post-failover route ──────────────────────────────────────────
             # The kernel may have purged routes associated with the old NIC
@@ -396,9 +412,22 @@ def main() -> int:
                 ensure_route(args.rtu_subnet, args.gateway)
 
         else:
-            # ── Already on backup: session lost, retry backup ─────────────────
-            log(f"backup {iface} session lost — retrying in {args.retry_delay}s "
-                f"(manual failback: run 'failover.sh {interfaces[0]}' + restart)")
+            # ── On backup: retry a few times, then go back to the primary ─────
+            if "TCP connect failed" in (session_failed_msg or ""):
+                backup_fails += 1
+            else:
+                backup_fails = 0      # there was a session: give the backup a fresh start
+            if backup_fails >= args.backup_retries:
+                log(f"backup {iface}: {backup_fails} failed attempts — returning to primary {interfaces[0]}")
+                if args.no_failover_script or run_failover_script(args.failover_script, interfaces[0]):
+                    active_idx = 0
+                    primary_transient_fails = 0
+                backup_fails = 0
+                if not args.no_route:
+                    ensure_route(args.rtu_subnet, args.gateway)
+            else:
+                log(f"backup {iface} session lost — retrying in {args.retry_delay}s "
+                    f"(manual failback: run 'failover.sh {interfaces[0]}' + restart)")
 
         time.sleep(args.retry_delay)
 

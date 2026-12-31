@@ -3657,8 +3657,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const up       = d.sessionUp;
             const fo       = d.failedOver;
             const iface    = d.activeIface || '—';
-            // eth2 = primary (normal operation); eth1 = backup (failover state)
-            const onBackup = iface === 'eth1' || fo;
+            // roles come from the SCADA log (normally eth1 = primary via dc1, eth2 = backup via dc2)
+            const primary  = d.primaryIface || 'eth1';
+            const backup   = d.backupIface  || 'eth2';
+            const onBackup = fo || iface === backup;
 
             // ── Session badge ──────────────────────────────────────────
             sessionBadge.textContent = up ? (onBackup ? '▲ BACKUP' : '● SESSION UP') : '○ CONNECTING';
@@ -3710,22 +3712,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 const ledState = up ? 'mpls-led-ok' : 'mpls-led-idle';
                 svgLed.setAttribute('class', `mpls-status-led ${ledState}`);
             }
-            // Normal state: eth2 is primary (active).  Failover: eth1 is backup (active).
             if (svgIfaceText) {
-                svgIfaceText.textContent = onBackup ? 'eth1 BACKUP' : 'eth2 PRIMARY';
+                svgIfaceText.textContent = onBackup ? `${backup} BACKUP` : `${primary} PRIMARY`;
                 svgIfaceText.setAttribute('class', `scada-iface-badge${onBackup ? ' scada-on-backup' : ''}`);
             }
-            // eth1 port: backup (standby when normal, active on failover)
-            if (svgEth1Port) svgEth1Port.setAttribute('class',
-                `scada-port ${onBackup ? 'scada-port-backup scada-port-active' : 'scada-port-backup'}`);
-            // eth2 port: primary (active when normal, standby on failover)
-            if (svgEth2Port) svgEth2Port.setAttribute('class',
-                `scada-port ${onBackup ? 'scada-port-primary scada-port-standby' : 'scada-port-primary'}`);
-            // Link lines: eth2→dc2 is primary (solid), eth1→dc1 is backup (dashed)
-            if (svgEth1Link) svgEth1Link.setAttribute('class',
-                `scada-link ${onBackup ? 'scada-link-backup scada-link-active' : 'scada-link-backup'}`);
-            if (svgEth2Link) svgEth2Link.setAttribute('class',
-                `scada-link ${onBackup ? 'scada-link-primary scada-link-standby' : 'scada-link-primary'}`);
+            // Ports and link lines: primary solid, backup dashed; on failover the backup lights up
+            const role = (kind, name) => name === primary
+                ? `${kind} ${kind}-primary${onBackup ? ` ${kind}-standby` : ''}`
+                : `${kind} ${kind}-backup${onBackup ? ` ${kind}-active` : ''}`;
+            if (svgEth1Port) svgEth1Port.setAttribute('class', role('scada-port', 'eth1'));
+            if (svgEth2Port) svgEth2Port.setAttribute('class', role('scada-port', 'eth2'));
+            if (svgEth1Link) svgEth1Link.setAttribute('class', role('scada-link', 'eth1'));
+            if (svgEth2Link) svgEth2Link.setAttribute('class', role('scada-link', 'eth2'));
         }
 
         async function poll() {

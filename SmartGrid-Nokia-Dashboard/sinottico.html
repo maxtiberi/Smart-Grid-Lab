@@ -1605,11 +1605,11 @@
                     <line class="mpls-link net-link" id="link-a1-3-rtu2" x1="820" y1="392" x2="820" y2="466"/>
                     <g class="net-x" aria-hidden="true"><circle cx="820" cy="429" r="9"/><path d="M815 424l10 10M825 424l-10 10"/></g>
 
-                    <!-- SCADA uplinks: eth2 is the primary, eth1 the backup. The scripts set their classes. -->
-                    <path class="scada-link scada-link-backup"  id="scada-eth1-link" d="M542 47H360V120"/>
-                    <path class="scada-link scada-link-primary" id="scada-eth2-link" d="M638 47H820V120"/>
-                    <text class="net-uplink-tag" id="net-eth1-tag" x="530" y="39" text-anchor="end">eth1, standby</text>
-                    <text class="net-uplink-tag is-active" id="net-eth2-tag" x="650" y="39">eth2, in use</text>
+                    <!-- SCADA uplinks: eth1 is the primary, eth2 the backup. The scripts set their classes. -->
+                    <path class="scada-link scada-link-primary" id="scada-eth1-link" d="M542 47H360V120"/>
+                    <path class="scada-link scada-link-backup"  id="scada-eth2-link" d="M638 47H820V120"/>
+                    <text class="net-uplink-tag is-active" id="net-eth1-tag" x="530" y="39" text-anchor="end">eth1, in use</text>
+                    <text class="net-uplink-tag" id="net-eth2-tag" x="650" y="39">eth2, standby</text>
 
                     <!-- GOOSE logical channel between the two RTUs -->
                     <line class="net-goose" x1="384" y1="486" x2="796" y2="486"/>

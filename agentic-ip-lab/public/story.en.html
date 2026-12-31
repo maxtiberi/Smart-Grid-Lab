@@ -780,7 +780,7 @@ docker images | grep srsim     <span class="c"># must show 25.10.R1</span></div>
   /* ── 02 · interactive topology ── */
   var NS = 'http://www.w3.org/2000/svg';
   var N = {
-    SCADA:      { x: 450, y: 40,  w: 96,  host: true, title: 'SCADA', kind: 'host', role: 'SCADA master (IEC 60870-5-104 client) with primary/backup failover', dl: [['Mgmt','192.168.30.50'],['Primary','eth2 → dc2 · 192.168.200.1/29'],['Backup','eth1 → dc1'],['Daemon','scada_server.py']] },
+    SCADA:      { x: 450, y: 40,  w: 96,  host: true, title: 'SCADA', kind: 'host', role: 'SCADA master (IEC 60870-5-104 client) with primary/backup failover', dl: [['Mgmt','192.168.30.50'],['Primary','eth1 → dc1 · 192.168.200.1/29'],['Backup','eth2 → dc2'],['Daemon','scada_server.py']] },
     dc1:        { x: 250, y: 130, w: 96, title: 'dc1', kind: 'router · core', role: 'Core / data centre router and SCADA VPRN gateway', dl: [['System IP','10.0.0.1'],['Node-SID','20001'],['Mgmt','192.168.30.2'],['Services','VPRN 200 (SCADA)']] },
     dc2:        { x: 650, y: 130, w: 96, title: 'dc2', kind: 'router · core', role: 'Core / data centre router, primary SCADA gateway', dl: [['System IP','10.0.0.2'],['Node-SID','20002'],['Mgmt','192.168.30.3'],['Services','VPRN 200 (SCADA)']] },
     'SR1-ACC1': { x: 250, y: 270, w: 140, title: 'Aggregation-1', kind: 'router · aggregation', role: 'Aggregation router, west side', dl: [['Router name','SR1-ACC1'],['System IP','100.0.0.1'],['Node-SID','20003'],['Mgmt','192.168.30.4']] },
