@@ -179,22 +179,24 @@ topology:
         - ip link set address 00:c1:ab:00:11:06 dev eth2
         - ifconfig eth1 mtu 1500
         - ifconfig eth2 mtu 1500
-        # Floating service IP 192.168.200.1/29 — active on eth2 (primary, via dc2).
-        # dc2 VPRN "SCADA" (service-id 200) has admin-state enable; dc1 has it disabled.
-        # Only dc2 responds at 192.168.200.2, so eth2 must be the primary path.
-        # failover.sh migrates the IP to eth1 (backup, via dc1) if eth2 ever goes down.
+        # Floating service IP 192.168.200.1/29 — active on eth1 (primary, via dc1).
+        # VPRN "SCADA" (service-id 200) is enabled on both dc1 and dc2 with the same
+        # 192.168.200.0/29. ACCESS1-1 prefers dc1 (lower IGP metric), so RTU replies
+        # come back through dc1 and eth1 must be the primary path.
+        # failover.sh migrates the IP to eth2 (backup, via dc2) if eth1 goes down: dc1 then
+        # withdraws the route and ACCESS1-1 moves to dc2.
         # arp_ignore/arp_announce ensure the IP is always unique to one active NIC.
         # setup.sh is bypassed here because it hard-codes CIDR=24; we set /29 directly.
         - sysctl -w net.ipv4.conf.all.arp_ignore=1
         - sysctl -w net.ipv4.conf.all.arp_announce=2
         - ip link set eth1 up
         - ip link set eth2 up
-        - ip addr add 192.168.200.1/29 dev eth2
-        # L3VPN route: RTU1 subnet (192.168.200.16/29) reachable via dc2's VPRN
+        - ip addr add 192.168.200.1/29 dev eth1
+        # L3VPN route: RTU1 subnet (192.168.200.16/29) reachable via dc1's VPRN
         # interface at 192.168.200.2; the MPLS backbone carries traffic to ACCESS1-1.
 
         # IEC 60870-5-104 master — connects to RTU1 (192.168.200.20) on TCP/2404.
-        # Primary path: eth2 via dc2 (VPRN enabled). Backup path: eth1 via dc1.
+        # Primary path: eth1 via dc1. Backup path: eth2 via dc2.
         # SCADA_SVC_CIDR=29 ensures failover.sh migrates the /29 prefix correctly.
         # Route to RTU1 subnet must exist before scada_server.py attempts its first
         # TCP connect — add it first to avoid EHOSTUNREACH on the primary path.
@@ -203,8 +205,8 @@ topology:
           -f /var/cache/apk/.lock /lib/apk/db/lock; http_proxy=${LAB_HTTP_PROXY}
           apk add --no-cache python3 >>/tmp/apk-python3.log 2>&1 || true'"
         - "sh -c 'PYTHONDONTWRITEBYTECODE=1 SCADA_RTU_IP=192.168.200.20
-          SCADA_SVC_IP=192.168.200.1 SCADA_SVC_CIDR=29 SCADA_PRIMARY_IF=eth2
-          SCADA_BACKUP_IF=eth1 nohup python3 /opt/scada/scada_server.py
+          SCADA_SVC_IP=192.168.200.1 SCADA_SVC_CIDR=29 SCADA_PRIMARY_IF=eth1
+          SCADA_BACKUP_IF=eth2 nohup python3 /opt/scada/scada_server.py
           >/tmp/scada.log 2>&1 </dev/null &'"
 
   links:

@@ -20,7 +20,7 @@ Di default gira un **simulatore** (IS-IS SPF, protezione TI-LFA, telemetria, all
 La demo modella il lab in funzione (`SMART-GRID-LAB/SMART-GRID-DEMO/network.yaml`, Nokia SR-SIM 25.10, IS-IS istanza 1, SR-MPLS + TI-LFA):
 
 ```
-            dc1 ─────L8───── dc2          SCADA: eth2→dc2 (primario), eth1→dc1 (backup)
+            dc1 ─────L8───── dc2          SCADA: eth1→dc1 (primario), eth2→dc2 (backup)
              │                │
             L1                L2
              │                │

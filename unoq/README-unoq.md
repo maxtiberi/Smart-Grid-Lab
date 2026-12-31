@@ -178,6 +178,22 @@ Lo stesso cambio si fa dal menu, con la voce **8) RTU1: physical/virtual**.
 
 Per usare la RTU fisica basta che la UNO Q sia accesa e in Wi-Fi, e che il Mac sia acceso: i servizi della scheda e del Mac partono da soli.
 
+**Dopo un nuovo avvio del lab**, se il LED 7 resta rosso, dal Terminale del Mac (nella cartella del progetto):
+
+```bash
+bash unoq/ricollega-rtu.sh
+```
+
+Accende il ponte del Mac se è spento, legge il MAC attuale di ACCESS1-1, lo scrive sulla UNO Q, riavvia `rtu-tunnel` e controlla che lo SCADA riceva le misure. Chiede la password della scheda. Con `--controlla` verifica soltanto, senza cambiare niente.
+
+**Ricollegamento automatico (una volta sola).** Il servizio `rtu-tunnel-vivo` sulla scheda manda un ping al router ogni 10 secondi, rimette il MAC di `vx-lab` se il sistema lo cambia e impara il nuovo MAC del router dopo un deploy. Dal Terminale del Mac, nella cartella del progetto:
+
+```bash
+scp -r unoq/smartgrid-arduino/deploy arduino@192.168.1.86:~ && ssh -t arduino@192.168.1.86 "sudo sh deploy/installa-tunnel-vivo.sh"
+```
+
+Log: `journalctl -u rtu-tunnel-vivo -n 20`. Il ponte del Mac deve comunque essere acceso.
+
 `unoq.sh` si può anche lanciare a mano dal devcontainer:
 
 ```bash
@@ -245,9 +261,10 @@ ping -c 3 192.168.200.1         # SCADA
 | `lab.sh` (modalità RTU1, `.env` → `RTU1_MODE`) | devcontainer |
 | `unoq/unoq.sh` | devcontainer |
 | `unoq/ponte_udp.py` | Mac e devcontainer |
-| `unoq/installa-mac.sh`, `unoq/ponte-rtu.command` | Mac |
+| `unoq/installa-mac.sh`, `unoq/ponte-rtu.command`, `unoq/ricollega-rtu.sh` | Mac |
 | `unoq/smartgrid-arduino/deploy/installa-unoq.sh` e i file `*.service` | UNO Q |
 | `unoq/smartgrid-arduino/deploy/tunnel-rtu.sh`, `rtu-tunnel.default` | UNO Q (`/opt/rtu`, `/etc/default/rtu-tunnel`) |
+| `unoq/smartgrid-arduino/deploy/tunnel-vivo.sh`, `rtu-tunnel-vivo.service` | UNO Q (`/opt/rtu`, systemd) |
 | `unoq/smartgrid-arduino/deploy/rtu-a.json` | UNO Q (`/opt/rtu/rtu.json`) |
 | `unoq/smartgrid-arduino/scada/ponte_led.py`, `rtu.py` | UNO Q |
 | `unoq/smartgrid-arduino/firmware/rtu_unoq_stato/rtu_unoq_stato.ino` | UNO Q, microcontrollore (App Lab) |

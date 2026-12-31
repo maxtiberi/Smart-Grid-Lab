@@ -141,7 +141,7 @@ Dall'host le porte 8850 degli RTU non sono raggiungibili: si usa `docker exec <R
 ## 3. Topologia
 
 ```
-                          SCADA  (eth2 primario → dc2, eth1 backup → dc1)
+                          SCADA  (eth1 primario → dc1, eth2 backup → dc2)
                          ┌──────┴──────┐
               dc1 ──────────── L8 ──────────── dc2          CORE        10.0.0.1 / 10.0.0.2
                │                                │
@@ -191,8 +191,8 @@ Dall'host le porte 8850 degli RTU non sono raggiungibili: si usa `docker exec <R
 | RTU1 | eth2 | 192.168.200.20/29 | ACCESS1-1 `1/1/c4/1` | SCADA (VPRN 200) |
 | RTU2 | eth1 | 192.168.100.4/24 | ACCESS1-3 `1/1/c3/1` | teleprotezione (VPLS 100) |
 | RTU2 | eth2 | 192.168.200.10/29 | ACCESS1-3 `1/1/c4/1` | **non servita** (nessuna VPRN su ACCESS1-3) |
-| SCADA | eth2 | 192.168.200.1/29 | dc2 `1/1/c3/1` | primario |
-| SCADA | eth1 | — | dc1 `1/1/c3/1` | backup (failover) |
+| SCADA | eth1 | 192.168.200.1/29 | dc1 `1/1/c3/1` | primario |
+| SCADA | eth2 | — | dc2 `1/1/c3/1` | backup (failover) |
 
 ## 4. Rete: piano di controllo e servizi
 

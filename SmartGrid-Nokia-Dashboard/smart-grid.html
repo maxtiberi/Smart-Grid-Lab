@@ -1998,15 +1998,15 @@
 
             <!-- ========================================================== -->
             <!-- SCADA CLIENT NODE — CORE zone (550, 40)                    -->
-            <!-- eth2 primary → dc2:c3/1  |  eth1 backup → dc1:c3/1        -->
+            <!-- eth1 primary → dc1:c3/1  |  eth2 backup → dc2:c3/1        -->
             <!-- SCADA chassis bottom: y=52  dc1/dc2 chassis top: y=80      -->
             <!-- ========================================================== -->
 
-            <!-- eth1 backup link: SCADA eth1-port bottom (525,52) → dc1 chassis top (360,80) -->
-            <line id="scada-eth1-link" class="scada-link scada-link-backup"
+            <!-- eth1 primary link: SCADA eth1-port bottom (525,52) → dc1 chassis top (360,80) -->
+            <line id="scada-eth1-link" class="scada-link scada-link-primary"
                   x1="525" y1="52" x2="360" y2="80"/>
-            <!-- eth2 primary link: SCADA eth2-port bottom (540,52) → dc2 chassis top (740,80) -->
-            <line id="scada-eth2-link" class="scada-link scada-link-primary"
+            <!-- eth2 backup link: SCADA eth2-port bottom (540,52) → dc2 chassis top (740,80) -->
+            <line id="scada-eth2-link" class="scada-link scada-link-backup"
                   x1="540" y1="52" x2="740" y2="80"/>
 
             <!-- Port labels — positioned at line midpoints, in the gap between nodes -->
@@ -2021,10 +2021,10 @@
                 <rect class="scada-panel-cell" x="6"   y="-9" width="14" height="9" rx="2"/>
                 <circle id="scada-svg-led" class="mpls-status-led mpls-led-ok" cx="28" cy="-9" r="4"/>
                 <!-- eth1 / eth2 port rectangles — JS toggles opacity to show active NIC -->
-                <rect id="scada-eth1-port" class="scada-port scada-port-backup"  x="-32" y="6" width="13" height="5" rx="1"/>
-                <rect id="scada-eth2-port" class="scada-port scada-port-primary" x="-17" y="6" width="13" height="5" rx="1"/>
+                <rect id="scada-eth1-port" class="scada-port scada-port-primary" x="-32" y="6" width="13" height="5" rx="1"/>
+                <rect id="scada-eth2-port" class="scada-port scada-port-backup"  x="-17" y="6" width="13" height="5" rx="1"/>
                 <!-- Active interface text badge -->
-                <text id="scada-svg-iface" class="scada-iface-badge" x="1" y="18" text-anchor="middle">eth2 PRIMARY</text>
+                <text id="scada-svg-iface" class="scada-iface-badge" x="1" y="18" text-anchor="middle">eth1 PRIMARY</text>
                 <!-- Node labels (right-of-node) -->
                 <text class="mpls-node-label" x="40" y="-4"  text-anchor="start">SCADA</text>
                 <text class="mpls-node-ip"    x="40" y="8"   text-anchor="start">192.168.30.50</text>

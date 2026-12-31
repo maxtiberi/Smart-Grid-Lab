@@ -27,9 +27,10 @@ case "${1:-su}" in
       ip link set "$PORTA_FISICA" up
     fi
     ip link del vx-lab 2>/dev/null || true
-    ip link add vx-lab type vxlan id "$VNI" remote "$IP_MAC" dstport "$PORTA_UDP" \
+    # MAC gia' alla creazione: impostato dopo, udev puo' sostituirlo con uno suo e il
+    # router, che ricorda il vecchio in ARP, manderebbe i pacchetti a un MAC inesistente
+    ip link add vx-lab address "$MAC_LAB" type vxlan id "$VNI" remote "$IP_MAC" dstport "$PORTA_UDP" \
       srcport "$PORTA_SORGENTE" $((PORTA_SORGENTE + 1)) dev "$PORTA_FISICA"
-    ip link set vx-lab address "$MAC_LAB"
     ip link set vx-lab mtu 1400 up          # 1500 meno l'intestazione VXLAN, con margine
     ip addr replace "$IP_LAB" dev vx-lab
     ip route replace "$RETI_SCADA" via "$GATEWAY_LAB" dev vx-lab

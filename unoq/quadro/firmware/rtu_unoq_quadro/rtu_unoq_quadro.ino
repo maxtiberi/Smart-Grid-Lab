@@ -17,7 +17,7 @@
 // SCADA, ultimo comando ricevuto.
 //
 // Note verificate sul banco (19/12/2026): Qwiic = Wire1, Modulino.begin(Wire1),
-// Pixels 0x36 e OLED 0x3C su Wire1, driver OLED minimo qui sotto (le librerie
+// Pixels 0x36 su Wire1 (Qwiic); OLED 0x3C dal 31/12/2026 sui pin SDA/SCL (Wire), driver OLED minimo qui sotto (le librerie
 // Adafruit SSD1306 non scrivono sullo schermo della UNO Q), prima l'OLED poi il Modulino.
 //
 // Librerie: Arduino_Modulino, Arduino_RouterBridge, Adafruit GFX Library
@@ -43,6 +43,16 @@ public:
     for (uint8_t c : init) comando(c);
     pulisci();
     mostra();
+  }
+  // risponde sul bus?
+  bool presente() { bus->beginTransmission(indirizzo); return bus->endTransmission() == 0; }
+  // rimanda la configurazione senza spegnere lo schermo (niente sfarfallio): riaccende
+  // l'OLED se si e' resettato per un falso contatto o e' stato ricollegato a caldo
+  void riattiva() {
+    const uint8_t r[] = { 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0x8D, 0x14,
+                          0x20, 0x00, 0xA1, 0xC8, 0xDA, 0x12, 0x81, 0xCF,
+                          0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0x2E, 0xAF };
+    for (uint8_t c : r) comando(c);
   }
   void drawPixel(int16_t x, int16_t y, uint16_t c) override {
     if (x < 0 || x >= 128 || y < 0 || y >= 64) return;
@@ -75,7 +85,8 @@ private:
 const uint16_t BIANCO = 1, NERO = 0;
 
 ModulinoPixels pixels;
-OledSSD1306 oled(&Wire1, 0x3C);
+OledSSD1306 oled(&Wire, 0x3C);            // OLED sui pin SDA/SCL della scheda (bus Wire)
+bool haPixels = false;                     // Modulino Pixels sul Qwiic (Wire1), se collegato
 
 const int LUCE = 25;                       // 0..100: le luci dietro al coperchio
 ModulinoColor SPENTO(0, 0, 0);
@@ -132,6 +143,7 @@ bool datiFermi() {
 
 // ---------- LED ----------
 void aggiornaLed() {
+  if (!haPixels) return;                   // Modulino scollegato: niente LED, lo sketch va avanti
   unsigned long t = millis();
   bool lampo = (t / 250) % 2;
   for (int i = 0; i < 8; i++) pixels.set(i, SPENTO, 0);
@@ -212,17 +224,24 @@ void disegnaOled() {
 void setup() {
   Bridge.begin();
   Monitor.begin();
-  Wire1.begin();
+  Wire.begin();                     // OLED: pin SDA/SCL
+  Wire1.begin();                    // Qwiic: Modulino Pixels
   delay(500);
   oled.begin();                     // prima l'OLED...
   Modulino.begin(Wire1);            // ...poi il Modulino
-  pixels.begin();
+  haPixels = pixels.begin();
+  Monitor.println(haPixels ? "Modulino Pixels trovato" : "Modulino Pixels assente: riprovo ogni 5 s");
   disegnaOled();
   Bridge.provide_safe("stato_quadro", stato_quadro);
 }
 
 void loop() {
-  static unsigned long ultimoOled = 0;
+  static unsigned long ultimoOled = 0, ultimoControllo = 0;
+  if (millis() - ultimoControllo >= 5000) {        // ogni 5 s: OLED e Modulino ancora li'?
+    ultimoControllo = millis();
+    if (oled.presente()) oled.riattiva();
+    if (!haPixels && (haPixels = pixels.begin())) Monitor.println("Modulino Pixels collegato");
+  }
   static bool fermoPrec = false;
   aggiornaLed();
   bool fermo = datiFermi();

@@ -1000,8 +1000,8 @@ body.board {
     marker-end: none;
     opacity: 1;
 }
-.board .net-map[data-scada="primary"] #scada-eth2-link { stroke: var(--blue); stroke-width: 2.6; stroke-dasharray: none; }
-.board .net-map[data-scada="backup"] #scada-eth1-link { stroke: var(--amber); stroke-width: 2.6; stroke-dasharray: none; }
+.board .net-map[data-scada="primary"] .scada-link-primary { stroke: var(--blue); stroke-width: 2.6; stroke-dasharray: none; }
+.board .net-map[data-scada="backup"] .scada-link-backup { stroke: var(--amber); stroke-width: 2.6; stroke-dasharray: none; }
 .net-uplink-tag { font: 500 12.5px var(--font-data); fill: var(--ink-3); }
 .net-uplink-tag.is-active { fill: var(--blue-deep); font-weight: 600; }
 .net-uplink-tag.is-backup { fill: var(--amber-deep); font-weight: 600; }
