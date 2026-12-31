@@ -7,7 +7,8 @@
 #   ./unoq.sh giu      rimette RTU1 com'era (responder IEC 104 compreso)
 #   ./unoq.sh stato    controlla tunnel, ponte e ultimo stato dello SCADA
 #
-# Il GOOSE (eth1, VPLS 100) resta al container RTU1.
+# Il GOOSE (eth1, VPLS 100) resta al container RTU1. Un suo trip apre il quadro della
+# scheda: trip_quadro.py, nel container, le parla dal bridge con 192.168.200.22.
 set -uo pipefail
 QUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UNOQ_IP="${UNOQ_IP:-192.168.1.86}"          # non serve al tunnel: solo per il messaggio
@@ -30,10 +31,13 @@ su() {
         ip link add br-uno type bridge
         ip link set eth2 master br-uno
         ip link set vx-uno master br-uno
-        ip link set vx-uno up && ip link set br-uno up" || { echo "✗ configurazione di $RTU fallita"; exit 1; }
+        ip link set vx-uno up && ip link set br-uno up
+        ip addr add 192.168.200.22/29 dev br-uno" || { echo "✗ configurazione di $RTU fallita"; exit 1; }
     pkill -f 'ponte_udp.py --ascolta 14789' 2>/dev/null; sleep 1
     nohup python3 "$QUI/ponte_udp.py" --ascolta 14789 --verso "$ip:14790" --sorgente 14790 >"$PONTE_LOG" 2>&1 &
     sleep 1
+    docker exec "$RTU" pkill -f '[t]rip_quadro.py' 2>/dev/null
+    docker exec -d "$RTU" sh -c 'PYTHONDONTWRITEBYTECODE=1 exec python3 /opt/scada/trip_quadro.py 192.168.200.20 >/tmp/trip-quadro.log 2>&1 </dev/null'
     echo "✓ $RTU: eth2 (ACCESS1-1 1/1/c4/1) in bridge con il tunnel verso la UNO Q"
     echo "✓ ponte UDP: :14789 -> $ip:14790 (log $PONTE_LOG)"
     echo "  IP di questo devcontainer (va nel ponte del Mac): $( (ip -4 -o addr show eth0 2>/dev/null | awk "{print \$4}" | cut -d/ -f1) || hostname -I | cut -d" " -f1)"
@@ -41,6 +45,7 @@ su() {
 
 giu() {
     pkill -f 'ponte_udp.py --ascolta 14789' 2>/dev/null
+    docker exec "$RTU" pkill -f '[t]rip_quadro.py' 2>/dev/null    # il container non ha un quadro da aprire
     docker exec "$RTU" sh -c '
         ip link del br-uno 2>/dev/null; ip link del vx-uno 2>/dev/null
         ip link set eth2 address 00:c1:ab:00:11:03
@@ -52,6 +57,7 @@ giu() {
 
 stato() {
     docker exec "$RTU" bridge link 2>/dev/null | grep -q vx-uno && echo "✓ tunnel in $RTU" || echo "✗ tunnel in $RTU assente"
+    docker exec "$RTU" pgrep -f '[t]rip_quadro.py' >/dev/null && echo "✓ scatto GOOSE collegato al quadro" || echo "✗ scatto GOOSE non collegato al quadro (trip_quadro.py fermo)"
     pgrep -f 'ponte_udp.py --ascolta 14789' >/dev/null && echo "✓ ponte UDP acceso" || echo "✗ ponte UDP spento"
     tail -2 "$PONTE_LOG" 2>/dev/null | sed 's/^/  /'
     echo "  MAC di ACCESS1-1 visto da $RTU (per MAC_GATEWAY sulla UNO Q): $(docker exec "$RTU" bridge fdb show br br-uno 2>/dev/null | awk '/dev eth2/ && !/permanent/ {print $1; exit}')"

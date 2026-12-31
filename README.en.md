@@ -64,9 +64,17 @@ Each RTU hosts **two different functions, for two different services**. They use
 | **RTU2 address** | 192.168.100.4 | 192.168.200.10 |
 | **Program** | `tpt-daemon.py` | IEC 104 server (§5) |
 
-The two functions are independent: if one stops, the other keeps running. Today they are not linked to each other either: a GOOSE trip does not open the switchboard seen by the SCADA.
+The two functions are independent: if one stops, the other keeps running. Only the switchboard joins them: **a GOOSE trip opens it**, as in a real substation. In every RTU with a switchboard (the physical board and RTU2) `trip_quadro.py` watches the teleprotection and, at every trip, given there or received from the other RTU, sends the OPEN command to the switchboard of the same RTU (IEC 104, IOA 2001, originator 61). The SCADA receives the new state at once. Reclosing is always a SCADA command: clearing the trip does not reclose, and a trip still active does not block it.
 
-**With the physical RTU1** (Arduino UNO Q, `./lab.sh rtu fisica`) only the SCADA function runs on the board, at the same address 192.168.200.20. The GOOSE teleprotection of RTU1 stays in the `RTU1` container. With the virtual RTU1 both run in the container, but the SCADA only receives its measurement, with no switchboard state or commands. RTU2 is virtual: both functions run in the `RTU2` container.
+```bash
+bash unoq/quadro/scatto.sh richiudi    # switchboards energised (red LEDs)
+bash unoq/quadro/scatto.sh             # trip on RTU2: it reaches RTU1 via GOOSE and opens both switchboards (green LEDs)
+bash unoq/quadro/scatto.sh richiudi    # clears the trip and recloses
+```
+
+Run the commands from the Mac Terminal. The *Trip RTU1* button of the dashboard opens the switchboards too. Details in [`unoq/quadro/README.md`](unoq/quadro/README.md#scatto-della-teleprotezione-goose) (in Italian).
+
+**With the physical RTU1** (Arduino UNO Q, `./lab.sh rtu fisica`) only the SCADA function runs on the board, at the same address 192.168.200.20. The GOOSE teleprotection of RTU1 stays in the `RTU1` container, which commands the switchboard of the board through the tunnel at every trip. With the virtual RTU1 both run in the container, but the SCADA only receives its measurement, with no switchboard state or commands: a trip has no switchboard to open. RTU2 is virtual: both functions run in the `RTU2` container.
 
 ### What the IP/MPLS network adds
 
@@ -242,7 +250,7 @@ show system license                    show port
 
 | Host | Processes | Ports |
 |---|---|---|
-| RTU1, RTU2 | `tpt-daemon.py` (GOOSE, load generator, API) and the IEC 104 server: `rtu_responder.py` on RTU1, `unoq/quadro/scada/rtu_quadro.py` on RTU2 (the same simulated switchboard as the physical board: state and open/close commands, `bash unoq/quadro/quadro.sh chiudi --rtu2`) | GOOSE UDP **61850**, load UDP **61851**, HTTP API **8850**, IEC 104 TCP **2404** |
+| RTU1, RTU2 | `tpt-daemon.py` (GOOSE, load generator, API) and the IEC 104 server: `rtu_responder.py` on RTU1, `unoq/quadro/scada/rtu_quadro.py` on RTU2 (the same simulated switchboard as the physical board: state and open/close commands, `bash unoq/quadro/quadro.sh chiudi --rtu2`); `trip_quadro.py`, which opens the switchboard at every GOOSE trip (on RTU1 only with the physical board) | GOOSE UDP **61850**, load UDP **61851**, HTTP API **8850**, IEC 104 TCP **2404** |
 | SCADA | `scada_server.py` (IEC 104 client, one session per RTU, with a shared primary/backup failover) | — |
 
 - **Teleprotection (`tpt-daemon.py`):** IEC 61850-8-1 state machine (GOOSE over UDP, BER encoding): a heartbeat every 1000 ms, a burst of retransmissions at every trip/clear. A trip received from the peer is mirrored (intertripping); the clear stays an explicit operator action. API: `/status /log /start /stop /trip /clear /telemetry /load /load/start /load/stop`.
@@ -550,7 +558,7 @@ SMART-GRID-LAB/
 │   ├── license.txt                    SR-SIM licence (expires 10/02/2027)
 │   ├── gnmic.yaml                     gNMI subscriptions
 │   ├── configs/prometheus, configs/grafana   Prometheus and Grafana configuration
-│   ├── scada-simulator/               IEC 104: RTU server, SCADA client, failover (mounted in /opt/scada)
+│   ├── scada-simulator/               IEC 104: RTU server, SCADA client, failover, GOOSE trip → switchboard (mounted in /opt/scada)
 │   ├── scripts/tpt-daemon.py          daemon actually run by the RTUs (mounted in /app)
 │   ├── pce/                           PCE variant: build.py (generates network.pce.yaml), Pola, GoBGP, pce-bridge
 │   ├── clab-Smart-Grid/               lab state: saved configs, ansible/nornir inventories

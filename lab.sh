@@ -137,7 +137,7 @@ fix_hosts() {
     local node need pat missing P
     for node in RTU1 RTU2 SCADA; do
         running "$node" || { warn "$node is not running"; continue; }
-        case "$node" in SCADA) need="scada_server";; RTU2) need="tpt-daemon rtu_quadro";; *) need="tpt-daemon rtu_responder";; esac
+        case "$node" in SCADA) need="scada_server";; RTU2) need="tpt-daemon rtu_quadro trip_quadro";; *) need="tpt-daemon rtu_responder";; esac
         [[ "$node" == RTU1 && "$RTU1_MODE" == fisica ]] && need="tpt-daemon"   # IEC 104 served by the UNO Q
         missing=""
         P="$(procs "$node")"; for pat in $need; do grep -q -- "$pat" <<<"$P" || missing="$missing $pat"; done

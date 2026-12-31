@@ -19,7 +19,7 @@ RTU1 nel lab ha due collegamenti verso ACCESS1-1:
 | eth1 | 1/1/c3/1 | VPLS 100 TELEPROTECTION (GOOSE con RTU2) | resta il **container** RTU1 |
 | eth2 | 1/1/c4/1 | VPRN 200 RTU-SCADA (IEC 104, 192.168.200.20/29) | la **UNO Q** |
 
-Quindi solo il **canale SCADA** passa alla scheda. Il GOOSE di teleprotezione continua a girare nel container.
+Quindi solo il **canale SCADA** passa alla scheda. Il GOOSE di teleprotezione continua a girare nel container, che a ogni trip apre il quadro della scheda (`bash unoq/quadro/scatto.sh`).
 
 ### Il percorso dei pacchetti
 
@@ -213,7 +213,7 @@ Log: `journalctl -u rtu-tunnel-vivo -n 20`. Il ponte del Mac deve comunque esser
 | Spegni **un solo** collegamento del ring | TI-LFA sposta il traffico in pochi millisecondi: **LED 7 resta verde** |
 | Ferma il servizio `rtu-iec104` sulla scheda | lo SCADA perde la RTU, nel log e nella dashboard |
 
-Isolare RTU1 da RTU2 **non** fa cambiare la scheda: il GOOSE resta nel container.
+Isolare RTU1 da RTU2 **non** fa cambiare la scheda: il quadro si apre solo con un trip, e un trip della RTU2 non arriva finché il canale GOOSE è interrotto.
 
 Per vedere lo SCADA dal devcontainer:
 

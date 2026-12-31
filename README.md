@@ -64,9 +64,17 @@ Ogni RTU ospita **due funzioni diverse, per due servizi diversi**. Usano program
 | **Indirizzo di RTU2** | 192.168.100.4 | 192.168.200.10 |
 | **Programma** | `tpt-daemon.py` | server IEC 104 (§5) |
 
-Le due funzioni sono indipendenti: se una si ferma, l'altra continua. Oggi non sono nemmeno collegate tra loro: un trip GOOSE non apre il quadro visto dallo SCADA.
+Le due funzioni sono indipendenti: se una si ferma, l'altra continua. Le unisce solo il quadro: **un trip GOOSE lo apre**, come in una sottostazione vera. In ogni RTU con un quadro (la scheda fisica e la RTU2) `trip_quadro.py` sorveglia la teleprotezione e, a ogni trip, dato lì o arrivato dall'altra RTU, manda al quadro della stessa RTU il comando APRI (IEC 104, IOA 2001, originatore 61). Lo SCADA riceve subito il nuovo stato. La richiusura è sempre un comando dello SCADA: togliere il trip non richiude, e un trip ancora attivo non la blocca.
 
-**Con la RTU1 fisica** (Arduino UNO Q, `./lab.sh rtu fisica`) sulla scheda gira solo la funzione SCADA, allo stesso indirizzo 192.168.200.20. La teleprotezione GOOSE di RTU1 resta nel container `RTU1`. Con la RTU1 virtuale girano entrambe nel container, ma lo SCADA ne riceve solo la misura, senza stato del quadro né comandi. La RTU2 è virtuale: entrambe le funzioni girano nel container `RTU2`.
+```bash
+bash unoq/quadro/scatto.sh richiudi    # quadri in tensione (LED rossi)
+bash unoq/quadro/scatto.sh             # trip sulla RTU2: via GOOSE arriva alla RTU1 e apre i due quadri (LED verdi)
+bash unoq/quadro/scatto.sh richiudi    # toglie il trip e richiude
+```
+
+I comandi si lanciano dal Terminale del Mac. Anche il pulsante *Trip RTU1* della dashboard apre i quadri. Dettagli in [`unoq/quadro/README.md`](unoq/quadro/README.md#scatto-della-teleprotezione-goose).
+
+**Con la RTU1 fisica** (Arduino UNO Q, `./lab.sh rtu fisica`) sulla scheda gira solo la funzione SCADA, allo stesso indirizzo 192.168.200.20. La teleprotezione GOOSE di RTU1 resta nel container `RTU1`, che a ogni trip comanda il quadro della scheda attraverso il tunnel. Con la RTU1 virtuale girano entrambe nel container, ma lo SCADA ne riceve solo la misura, senza stato del quadro né comandi: un trip non ha un quadro da aprire. La RTU2 è virtuale: entrambe le funzioni girano nel container `RTU2`.
 
 ### Che cosa aggiunge la rete IP/MPLS
 
@@ -240,7 +248,7 @@ show system license                    show port
 
 | Host | Processi | Porte |
 |---|---|---|
-| RTU1, RTU2 | `tpt-daemon.py` (GOOSE, generatore di carico, API) e server IEC 104: `rtu_responder.py` su RTU1, `unoq/quadro/scada/rtu_quadro.py` su RTU2 (lo stesso quadro simulato della scheda fisica: stato e comandi apri/chiudi, `bash unoq/quadro/quadro.sh chiudi --rtu2`) | GOOSE UDP **61850**, carico UDP **61851**, API HTTP **8850**, IEC 104 TCP **2404** |
+| RTU1, RTU2 | `tpt-daemon.py` (GOOSE, generatore di carico, API) e server IEC 104: `rtu_responder.py` su RTU1, `unoq/quadro/scada/rtu_quadro.py` su RTU2 (lo stesso quadro simulato della scheda fisica: stato e comandi apri/chiudi, `bash unoq/quadro/quadro.sh chiudi --rtu2`); `trip_quadro.py`, che apre il quadro a ogni trip GOOSE (su RTU1 solo con la scheda fisica) | GOOSE UDP **61850**, carico UDP **61851**, API HTTP **8850**, IEC 104 TCP **2404** |
 | SCADA | `scada_server.py` (client IEC 104, una sessione per RTU, con failover primario/backup comune) | — |
 
 - **Teleprotezione (`tpt-daemon.py`):** macchina a stati IEC 61850-8-1 (GOOSE su UDP, codifica BER): battito ogni 1000 ms, raffica di ritrasmissioni a ogni trip/clear. Un trip ricevuto dal peer viene specchiato (intertripping); il clear resta un'azione esplicita dell'operatore. API: `/status /log /start /stop /trip /clear /telemetry /load /load/start /load/stop`.
@@ -547,7 +555,7 @@ SMART-GRID-LAB/
 │   ├── license.txt                    licenza SR-SIM (scade il 10/02/2027)
 │   ├── gnmic.yaml                     sottoscrizioni gNMI
 │   ├── configs/prometheus, configs/grafana   configurazione di Prometheus e Grafana
-│   ├── scada-simulator/               IEC 104: server RTU, client SCADA, failover (montato in /opt/scada)
+│   ├── scada-simulator/               IEC 104: server RTU, client SCADA, failover, trip GOOSE → quadro (montato in /opt/scada)
 │   ├── scripts/tpt-daemon.py          daemon realmente eseguito dagli RTU (montato in /app)
 │   ├── pce/                           variante con PCE: build.py (genera network.pce.yaml), Pola, GoBGP, pce-bridge
 │   ├── clab-Smart-Grid/               stato del lab: config salvate, inventari ansible/nornir

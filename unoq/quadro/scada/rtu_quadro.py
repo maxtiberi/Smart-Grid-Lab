@@ -9,6 +9,8 @@ Un solo processo sulla UNO Q fa tutto il lato Linux:
         SCS = 1  -> CHIUDI: quadro IN TENSIONE (LED rossi, pericolo)
         SCS = 0  -> APRI:   quadro SEZIONATO   (LED verdi, si puo' lavorare)
     con select-before-operate se lo SCADA lo usa (bit S/E),
+  - lo stesso APRI con originatore 61 e' lo scatto della teleprotezione GOOSE
+    (trip_quadro.py nel container della RTU): OLED e log scrivono "TRIP GOOSE",
   - restituisce lo stato del quadro come M_SP_NA_1 (tipo 1), IOA 1001,
     spontaneo a ogni cambio e in risposta all'interrogazione generale (tipo 100),
   - la misura 4001 segue il quadro: ~132 kV in tensione, 0 kV sezionato,
@@ -53,6 +55,7 @@ COT_UNK_TYPE, COT_UNK_COT, COT_UNK_CA, COT_UNK_IOA = 44, 45, 46, 47
 NEGATIVO = 0x40    # bit P/N nella causa di trasmissione
 
 IOA_STATO, IOA_COMANDO, IOA_MISURA = 1001, 2001, 4001
+ORIGINE_PROTEZIONE = 61    # originatore dello scatto GOOSE, lo stesso valore in trip_quadro.py
 
 
 def cp56(ts=None) -> bytes:
@@ -123,10 +126,11 @@ class Quadro:
         except (OSError, ValueError):
             pass
 
-    def imposta(self, valore: bool, da: str):
+    def imposta(self, valore: bool, da: str, protezione: bool = False):
         with self.lock:
             self.comandi += 1
-            self.ultimo = f"{time.strftime('%H:%M')} {'CHIUDI' if valore else 'APRI'} da {da}"
+            cosa = "TRIP GOOSE" if protezione else f"{'CHIUDI' if valore else 'APRI'} da {da}"
+            self.ultimo = f"{time.strftime('%H:%M')} {cosa}"
             cambiato = valore != self.in_tensione
             self.in_tensione = valore
             self.versione += 1
@@ -215,8 +219,9 @@ class Sessione:
                 log(f"<- {self.peer} esecuzione diversa dalla selezione o scaduta: rifiutata")
                 return rispondi(COT_ACTCON, True)
             rispondi(COT_ACTCON)
-            cambiato = self.q.imposta(valore, self.peer.split(":")[0])
-            log(f"<- {self.peer} COMANDO {'CHIUDI -> IN TENSIONE' if valore else 'APRI -> SEZIONATO'}"
+            protezione = a[3] == ORIGINE_PROTEZIONE and not valore
+            cambiato = self.q.imposta(valore, self.peer.split(":")[0], protezione)
+            log(f"<- {self.peer} {'TRIP GOOSE' if protezione else 'COMANDO'} {'CHIUDI -> IN TENSIONE' if valore else 'APRI -> SEZIONATO'}"
                 f"{'' if cambiato else ' (gia in quello stato)'}")
             self.versione_vista = self.q.versione
             self.stato_sp(COT_RETREM)

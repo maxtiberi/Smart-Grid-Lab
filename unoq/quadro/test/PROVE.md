@@ -53,6 +53,14 @@ LED 7 verde fisso in tutte. La dashboard è su http://127.0.0.1:3000/sinottico.h
 | 4 | `quadro.sh apri --lab --sbo` | come la 2 | come la 2 | come la 2 |
 | 5 | `quadro.sh apri` con linea già aperta | giallo, poi ancora verdi | contatore +1, stato invariato | invariata |
 
+Scatto della teleprotezione GOOSE (apre anche la RTU2):
+
+| # | Cosa fare | LED 0‑5 | OLED | Dashboard, riquadro SCADA |
+|---|---|---|---|---|
+| 5a | `scatto.sh richiudi` | rossi | TENSIONE | breaker CLOSED su RTU1 e RTU2, misura circa 132 |
+| 5b | `scatto.sh` | giallo lampeggiante 1,5 s, poi verdi | MANOVRA per 5 s con "TRIP GOOSE", poi SEZIONATO | breaker OPEN su RTU1 e RTU2, misura circa 0 |
+| 5c | `scatto.sh richiudi` | giallo, poi rossi | ultimo comando CHIUDI da 200.1 | come la 5a |
+
 ## C. Prove che interrompono il collegamento
 
 **Falle una alla volta** e aspetta che il LED 7 torni verde prima della successiva. In tutte, durante l'interruzione,

@@ -120,6 +120,9 @@ topology:
         - "sh -c 'PYTHONDONTWRITEBYTECODE=1 RTU_BIND=192.168.200.10 nohup python3
           /opt/quadro/scada/rtu_quadro.py --config /opt/quadro/deploy/rtu2.json
           --senza-bridge >/tmp/rtu-quadro.log 2>&1 </dev/null &'"
+        # A GOOSE trip opens this switchboard. RTU1: started by unoq/unoq.sh, only with the board.
+        - "sh -c 'PYTHONDONTWRITEBYTECODE=1 nohup python3 /opt/scada/trip_quadro.py
+          192.168.200.10 >/tmp/trip-quadro.log 2>&1 </dev/null &'"
         - ip route add 192.168.200.0/29 via 192.168.200.9
     ## Telemetry stack
     gnmic:

@@ -46,6 +46,34 @@ python3 scada/comando_quadro.py 192.168.200.20 apri --sbo   # dal lab, con selec
 Dal Mac, dalla cartella del progetto, è più comodo `bash unoq/quadro/quadro.sh stato|apri|chiudi [--lab] [--sbo]`.
 Le prove complete sono in [test/PROVE.md](test/PROVE.md).
 
+## Scatto della teleprotezione GOOSE
+
+Uno scatto (trip) della teleprotezione apre il quadro, senza passare dallo SCADA:
+
+```
+RTU2 tpt-daemon ──GOOSE, VPLS 100──► RTU1 tpt-daemon ──► trip_quadro.py ──APRI, IEC 104──► scheda: rtu_quadro.py
+                                     └──────────── container RTU1 ────┘   (tunnel VXLAN)          │ spontaneo IOA 1001
+                                                                                                  ▼ SCADA e dashboard
+```
+
+```sh
+bash unoq/quadro/scatto.sh richiudi    # prepara: quadri in tensione, LED rossi
+bash unoq/quadro/scatto.sh             # scatto sulla RTU2, si aprono RTU1 e RTU2 (--rtu1: parte dalla RTU1)
+bash unoq/quadro/scatto.sh richiudi    # toglie lo scatto e richiude dallo SCADA
+bash unoq/quadro/scatto.sh stato       # protezione e quadri
+bash unoq/quadro/scatto.sh attiva      # solo su un lab già acceso prima di questa versione, senza riavvii
+```
+
+- **Che cosa si vede:** LED 0–5 gialli lampeggianti e poi verdi, OLED con MANOVRA e `TENSIONE -> SEZIONATO`, in basso
+  `19:05 TRIP GOOSE`. Un comando dello SCADA scrive invece `19:05 APRI da 200.1`. Con un `rtu_quadro.py` precedente
+  installato sulla scheda il quadro si apre lo stesso, ma l'OLED scrive `APRI da 200.22`.
+- **Regole:** una apertura per ogni scatto. Se la scheda non risponde si riprova finché lo scatto è attivo. Togliere lo
+  scatto non richiude. Lo scatto ancora attivo non blocca la richiusura dallo SCADA.
+- **Come arriva alla scheda:** `unoq.sh` dà al bridge `br-uno` del container RTU1 l'indirizzo 192.168.200.22 e avvia
+  `trip_quadro.py` (log `/tmp/trip-quadro.log`). Nella RTU2 lo avvia `network.yaml`.
+- **Prove senza lab:** `python3 SMART-GRID-DEMO/scada-simulator/test/test_trip.py` e, in un container a parte,
+  `SMART-GRID-DEMO/scada-simulator/test/prova-trip.sh`.
+
 ## Luci sul coperchio (Modulino Pixels)
 
 | LED | Significato |

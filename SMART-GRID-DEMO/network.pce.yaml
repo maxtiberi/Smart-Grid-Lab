@@ -94,6 +94,7 @@ topology:
       - sh -c 'sed -i s/https:/http:/g /etc/apk/repositories 2>/dev/null; rm -f /var/cache/apk/.lock /lib/apk/db/lock; http_proxy=${LAB_HTTP_PROXY} apk add --no-cache python3 >>/tmp/apk-python3.log 2>&1 || true'
       - sh -c 'nohup python3 /app/tpt-daemon.py --local 192.168.100.4 --peer 192.168.100.3 --api-port 8850 --auto-start --sim-telemetry >/tmp/tpt-daemon.log 2>&1 </dev/null &'
       - sh -c 'PYTHONDONTWRITEBYTECODE=1 RTU_BIND=192.168.200.10 nohup python3 /opt/quadro/scada/rtu_quadro.py --config /opt/quadro/deploy/rtu2.json --senza-bridge >/tmp/rtu-quadro.log 2>&1 </dev/null &'
+      - sh -c 'PYTHONDONTWRITEBYTECODE=1 nohup python3 /opt/scada/trip_quadro.py 192.168.200.10 >/tmp/trip-quadro.log 2>&1 </dev/null &'
       - ip route add 192.168.200.0/29 via 192.168.200.9
     gnmic:
       kind: linux

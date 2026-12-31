@@ -24,6 +24,9 @@ In the Smart-Grid lab (`network.yaml`) the SCADA keeps one session per RTU, RTU1
 - an unreachable RTU does not move the link while another one is still trying to connect on it;
 - if every RTU has run out of attempts on the link, the service IP moves to the backup NIC and all the sessions reopen there.
 
+`trip_quadro.py` runs next to `tpt-daemon.py` in the RTU containers and opens the switchboard at every GOOSE
+trip (see `unoq/quadro/README.md`).
+
 Log lines carry the RTU name (`SCADA [RTU2] <- RTU I ...`). The breaker state (IOA 1001) is logged as
 `breaker=closed` or `breaker=open`.
 
