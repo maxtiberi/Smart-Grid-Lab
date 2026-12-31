@@ -96,11 +96,13 @@ ModulinoColor GIALLO(255, 140, 0);
 ModulinoColor BLU(0, 60, 255);
 const int PRIMO_QUADRO = 0, ULTIMO_QUADRO = 5, LED_SCADA = 7;
 const unsigned long DATI_FERMI_MS = 6000, MANOVRA_MS = 1500;
+const unsigned long MANOVRA_OLED_MS = 5000;   // quanto resta la schermata MANOVRA sull'OLED
 
 String nome = "RTU", ip = "-", ultimo = "-", comandi = "0";
 bool scada = false;
 char quadro = '?';                         // T in tensione, S sezionato
-unsigned long ultimoMessaggio = 0, manovraFino = 0;
+unsigned long ultimoMessaggio = 0, manovraFino = 0, manovraOledFino = 0;
+char manovraDa = '?';                      // stato prima dell'ultima manovra
 int messaggi = 0;
 bool cambiato = true;
 
@@ -122,6 +124,8 @@ bool stato_quadro(String m) {
   char nuovo = q.charAt(0);
   if (messaggi > 0 && nuovo != quadro) {
     manovraFino = millis() + MANOVRA_MS;
+    manovraOledFino = millis() + MANOVRA_OLED_MS;
+    manovraDa = quadro;
     Monitor.println(nuovo == 'T' ? "manovra: CHIUSO, quadro IN TENSIONE"
                                  : "manovra: APERTO, quadro SEZIONATO");
   }
@@ -169,7 +173,34 @@ void centrato(int y, const String& s, int dim) {
   oled.setTextSize(1);
 }
 
+const char* nomeStato(char q) { return q == 'T' ? "TENSIONE" : (q == 'S' ? "SEZIONATO" : "IGNOTO"); }
+bool inManovra() { return manovraOledFino && (long)(millis() - manovraOledFino) < 0; }
+
+// schermata di qualche secondo dopo ogni manovra: MANOVRA lampeggiante e il passaggio di stato
+void disegnaManovra() {
+  bool lampo = (millis() / 400) % 2;
+  oled.pulisci();
+  oled.setTextColor(NERO);
+  oled.fillRect(0, 0, 128, 11, BIANCO);
+  oled.setCursor(2, 2);
+  oled.print(nome);
+  oled.setCursor(128 - ip.length() * 6 - 2, 2);
+  oled.print(ip);
+  if (lampo) { oled.fillRect(0, 13, 128, 18, BIANCO); oled.setTextColor(NERO); }
+  else       { oled.drawRect(0, 13, 128, 18, BIANCO); oled.setTextColor(BIANCO); }
+  centrato(15, "MANOVRA", 2);
+  oled.setTextColor(BIANCO);
+  centrato(34, quadro == 'T' ? "CHIUSO" : "APERTO", 1);
+  centrato(45, String(nomeStato(manovraDa)) + " -> " + nomeStato(quadro), 1);
+  oled.drawLine(0, 53, 127, 53, BIANCO);
+  oled.setCursor(0, 56);
+  oled.print(ultimo.substring(0, 21));
+  oled.mostra();
+}
+
 void disegnaOled() {
+  if (inManovra()) { disegnaManovra(); return; }
+  manovraOledFino = 0;
   oled.pulisci();
   oled.setTextColor(NERO);
   oled.fillRect(0, 0, 128, 11, BIANCO);
@@ -239,13 +270,29 @@ void loop() {
   static unsigned long ultimoOled = 0, ultimoControllo = 0;
   if (millis() - ultimoControllo >= 5000) {        // ogni 5 s: OLED e Modulino ancora li'?
     ultimoControllo = millis();
-    if (oled.presente()) oled.riattiva();
+    static int erroriPrec = 0;
+    bool presente = oled.presente();
+    int nuovi = oled.errori - erroriPrec;
+    erroriPrec = oled.errori;
+    // diagnostica in console: se lo schermo resta fermo, qui si vede se le scritture falliscono
+    Monitor.print("OLED: "); Monitor.print(presente ? "risponde" : "NON risponde");
+    Monitor.print(", scritture fallite negli ultimi 5 s: "); Monitor.print(nuovi);
+    Monitor.print(", quadro: "); Monitor.print(String(quadro));
+    Monitor.print(", messaggi da Linux: "); Monitor.println(messaggi);
+    if (presente) {
+      if (nuovi > 0) { oled.begin(); cambiato = true; }   // scritture perse: reinizializzazione completa
+      else oled.riattiva();
+    }
     if (!haPixels && (haPixels = pixels.begin())) Monitor.println("Modulino Pixels collegato");
   }
   static bool fermoPrec = false;
   aggiornaLed();
   bool fermo = datiFermi();
-  if (cambiato || fermo != fermoPrec || millis() - ultimoOled >= 1000) {
+  static bool manovraPrec = false;
+  bool manovra = inManovra();
+  unsigned long periodo = manovra ? 200 : 1000;          // durante la manovra ridisegna spesso (lampeggio)
+  if (cambiato || fermo != fermoPrec || manovra != manovraPrec || millis() - ultimoOled >= periodo) {
+    manovraPrec = manovra;
     disegnaOled();
     ultimoOled = millis();
     cambiato = false;

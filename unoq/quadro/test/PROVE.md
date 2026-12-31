@@ -33,8 +33,8 @@ LED 7 verde fisso in tutte. La dashboard è su http://127.0.0.1:3000/sinottico.h
 
 | # | Cosa fare | LED 0‑5 | OLED | Dashboard, riquadro SCADA |
 |---|---|---|---|---|
-| 1 | `quadro.sh chiudi` | giallo lampeggiante 1,5 s, poi rossi | TENSIONE, contatore comandi +1 | misura circa 132 |
-| 2 | `quadro.sh apri` | giallo lampeggiante 1,5 s, poi verdi | SEZIONATO, contatore +1 | misura circa 0 |
+| 1 | `quadro.sh chiudi` | giallo lampeggiante 1,5 s, poi rossi | MANOVRA per 5 s, poi TENSIONE e contatore comandi +1 | misura circa 132 |
+| 2 | `quadro.sh apri` | giallo lampeggiante 1,5 s, poi verdi | MANOVRA per 5 s, poi SEZIONATO e contatore +1 | misura circa 0 |
 | 3 | `quadro.sh chiudi --lab` | come la 1 | ultimo comando da 200.1 (lo SCADA) | come la 1 |
 | 4 | `quadro.sh apri --lab --sbo` | come la 2 | come la 2 | come la 2 |
 | 5 | `quadro.sh apri` con linea già aperta | giallo, poi ancora verdi | contatore +1, stato invariato | invariata |
