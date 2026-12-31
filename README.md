@@ -49,6 +49,25 @@ Gli elementi della Smart Grid generano traffici con esigenze molto diverse. Ogni
 | **Servizi L2 dedicati** | RTU1 ↔ RTU2 su VLAN 802.1Q | traffico taggato (es. VLAN 200) | percorso scelto e garantito da un controllore centrale | EVPN su LSP calcolate dal PCE (§14) |
 | **Telemetria e gestione** | router → piattaforma di monitoraggio | gNMI | visibilità continua sullo stato della rete | gnmic → Prometheus → Grafana, dashboard |
 
+### Le due funzioni di ogni RTU: teleprotezione e SCADA
+
+Ogni RTU ospita **due funzioni diverse, per due servizi diversi**. Usano programmi, interfacce, protocolli e servizi di rete separati:
+
+| | Teleprotezione | Telecontrollo SCADA |
+|---|---|---|
+| **A che cosa serve** | proteggere la linea: lo scatto (**trip**) di una RTU viene ripetuto subito sull'altra, senza passare dal centro di controllo | sorvegliare e comandare a distanza: misure, stato del quadro, comandi apri/chiudi |
+| **Chi comunica** | RTU1 ↔ RTU2, direttamente | centro SCADA (192.168.200.1) ↔ ciascuna RTU |
+| **Protocollo** | IEC 61850 GOOSE, nel lab trasportato su UDP 61850 | IEC 60870-5-104, TCP 2404 |
+| **Servizio di rete** | VPLS 100 `TELEPROTECTION` (L2) | VPRN 200 `SCADA` / `RTU-SCADA` (L3) |
+| **Interfaccia della RTU** | `eth1` | `eth2` |
+| **Indirizzo di RTU1** | 192.168.100.3 | 192.168.200.20 |
+| **Indirizzo di RTU2** | 192.168.100.4 | 192.168.200.10 |
+| **Programma** | `tpt-daemon.py` | server IEC 104 (§5) |
+
+Le due funzioni sono indipendenti: se una si ferma, l'altra continua. Oggi non sono nemmeno collegate tra loro: un trip GOOSE non apre il quadro visto dallo SCADA.
+
+**Con la RTU1 fisica** (Arduino UNO Q, `./lab.sh rtu fisica`) sulla scheda gira solo la funzione SCADA, allo stesso indirizzo 192.168.200.20. La teleprotezione GOOSE di RTU1 resta nel container `RTU1`. Con la RTU1 virtuale girano entrambe nel container, ma lo SCADA ne riceve solo la misura, senza stato del quadro né comandi. La RTU2 è virtuale: entrambe le funzioni girano nel container `RTU2`.
+
 ### Che cosa aggiunge la rete IP/MPLS
 
 ```
@@ -225,7 +244,7 @@ show system license                    show port
 | SCADA | `scada_server.py` (client IEC 104, una sessione per RTU, con failover primario/backup comune) | — |
 
 - **Teleprotezione (`tpt-daemon.py`):** macchina a stati IEC 61850-8-1 (GOOSE su UDP, codifica BER): battito ogni 1000 ms, raffica di ritrasmissioni a ogni trip/clear. Un trip ricevuto dal peer viene specchiato (intertripping); il clear resta un'azione esplicita dell'operatore. API: `/status /log /start /stop /trip /clear /telemetry /load /load/start /load/stop`.
-- **SCADA ↔ RTU1:** IEC 60870-5-104 su TCP/2404; se il collegamento primario cade, `failover.sh` sposta il servizio sul backup (documentazione in `SMART-GRID-DEMO/scada-simulator/README.md`).
+- **SCADA ↔ RTU1 e RTU2:** IEC 60870-5-104 su TCP/2404; se il collegamento primario cade, `failover.sh` sposta il servizio sul backup (documentazione in `SMART-GRID-DEMO/scada-simulator/README.md`).
 - **Servizi L2 con VLAN (traffico taggato):** per ogni servizio L2 l'RTU ha una sotto-interfaccia `eth1.<vlan>` (802.1Q) sul collegamento `eth1`, creata dal registro dei servizi (`services/`); oggi c'è la VLAN 200 (RTU1 172.16.200.1/24, RTU2 172.16.200.2/24). Vedi [`services/README.md`](services/README.md).
 - **File montati nei container** (da `network.yaml`): `./scripts/tpt-daemon.py` → `/app/tpt-daemon.py` e `./scada-simulator` → `/opt/scada`, entrambi relativi a **`SMART-GRID-DEMO/`**. Il daemon eseguito è quello di `SMART-GRID-DEMO/scripts/`, non quello di `SmartGrid-Nokia-Dashboard/scripts/`: vedi [rilascio del daemon](#rilasciare-un-nuovo-tpt-daemonpy).
 
