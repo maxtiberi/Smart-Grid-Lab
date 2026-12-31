@@ -6839,6 +6839,7 @@ body {
     border-color: rgba(42,120,72,0.35);
     color: #2a7848;
 }
+.scada-iec-session-badge.partial,
 .scada-iec-session-badge.failover {
     background: rgba(192,138,58,0.10);
     border-color: rgba(192,138,58,0.40);
@@ -6858,6 +6859,7 @@ body {
 }
 
 /* ── Node cards ─────────────────────────────────────────────────── */
+.scada-iec-rtus { display: grid; gap: 10px; }
 .scada-iec-node-card {
     background: var(--bg-elevated);
     border: 1px solid rgba(58,96,144,0.2);

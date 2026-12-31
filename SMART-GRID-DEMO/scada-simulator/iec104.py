@@ -26,6 +26,7 @@ U_TESTFR_ACT  = 0x43
 U_TESTFR_CON  = 0x83
 
 # ASDU type identifiers
+M_SP_NA_1 = 1    # Single-point information (breaker state)
 M_ME_TF_1 = 36   # Measured value, short floating point with CP56Time2a
 
 
@@ -143,4 +144,20 @@ def parse_asdu_measured_float(asdu: bytes):
         "quality": quality,
         "cot": cot,
         "common_addr": common_addr,
+    }
+
+
+def parse_asdu_single_point(asdu: bytes):
+    """
+    Parse a type 1 (M_SP_NA_1) ASDU with a single object.
+    Returns dict {ioa, on, quality, cot, common_addr} or None if not type 1.
+    """
+    if len(asdu) < 10 or asdu[0] != M_SP_NA_1:
+        return None
+    return {
+        "ioa": asdu[6] | (asdu[7] << 8) | (asdu[8] << 16),
+        "on": bool(asdu[9] & 0x01),
+        "quality": asdu[9] & 0xF0,
+        "cot": asdu[2] & 0x3F,
+        "common_addr": asdu[4] | (asdu[5] << 8),
     }

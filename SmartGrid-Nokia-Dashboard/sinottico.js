@@ -76,7 +76,8 @@
         scada() {
             const badge = $('scada-session-badge');
             if (has(badge, 'failover')) return ['warn', 'on backup path'];
-            if (has(badge, 'up')) return ['normal', 'session up'];
+            if (has(badge, 'partial')) return ['warn', 'one RTU offline'];
+            if (has(badge, 'up')) return ['normal', 'sessions up'];
             return /connecting/i.test(text(badge)) ? ['warn', 'connecting'] : ['idle', 'offline'];
         },
         backend() {

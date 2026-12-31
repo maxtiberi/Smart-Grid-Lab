@@ -15,6 +15,20 @@ On failure, `failover.sh` migrates the IP to the standby NIC and sends a
 gratuitous ARP. The SCADA app rebinds its socket (`SO_BINDTODEVICE`) to
 the new NIC and re-issues `STARTDT`.
 
+## More than one RTU (Smart-Grid lab)
+
+In the Smart-Grid lab (`network.yaml`) the SCADA keeps one session per RTU, RTU1 and RTU2, listed in
+`SCADA_RTUS`. All the sessions share the service IP, so they also share the active link:
+
+- if one RTU goes down while another one works, the link does not move and the SCADA keeps retrying;
+- if no RTU works any more, the service IP moves to the backup NIC and all the sessions reopen there.
+
+Log lines carry the RTU name (`SCADA [RTU2] <- RTU I ...`). The breaker state (IOA 1001) is logged as
+`breaker=closed` or `breaker=open`.
+
+Tests: `python3 test/test_scada.py` (no container) and `test/prova-rete.sh` (simulated network with real
+failover, in a throw-away container; the command is at the top of the file).
+
 ## Files
 
 | File                | Role                                                |
@@ -116,7 +130,8 @@ All knobs are env-vars (with `--flag` overrides on `scada_server.py`):
 | `SCADA_T0`          | `10`    | TCP connect timeout (seconds)        |
 | `SCADA_T1`          | `15`    | Ack / U-frame response timeout       |
 | `SCADA_T3`          | `20`    | TESTFR keepalive interval            |
-| `SCADA_RTU_IP`      | `192.168.200.2` | RTU service IP              |
+| `SCADA_RTUS`        | `RTU1=192.168.200.20,RTU2=192.168.200.10` | RTUs to poll (`SCADA_RTU_IP`, a single address, still works) |
+| `SCADA_RTU_SUBNET`  | `192.168.200.16/29,192.168.200.8/29` | Routes to the RTUs via `SCADA_GW` |
 | `SCADA_PRIMARY_IF`  | `eth1`  | Primary NIC name                     |
 | `SCADA_BACKUP_IF`   | `eth2`  | Backup NIC name                      |
 | `SCADA_SVC_IP`      | `192.168.200.1` | SCADA service IP            |

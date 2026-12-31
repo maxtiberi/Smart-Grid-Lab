@@ -3575,15 +3575,21 @@ document.addEventListener('DOMContentLoaded', () => {
         // DOM refs — panel
         const sessionBadge  = document.getElementById('scada-session-badge');
         const masterCard    = document.getElementById('scada-iec-master-card');
-        const rtuCard       = document.getElementById('scada-iec-rtu-card');
         const dotMaster     = document.getElementById('scada-dot-master');
-        const dotRtu        = document.getElementById('scada-dot-rtu');
         const ifaceBadge    = document.getElementById('scada-iface-badge');
         const sessionVal    = document.getElementById('scada-session-val');
         const lastTs        = document.getElementById('scada-last-ts');
-        const measVal       = document.getElementById('scada-meas-val');
-        const sendSeq       = document.getElementById('scada-send-seq');
-        const quality       = document.getElementById('scada-quality');
+        // one card per RTU; "ip" recognises the session in the log of a SCADA with a single RTU (no names)
+        const rtuCards = [
+            { name: 'RTU1', ip: '192.168.200.20', suffix: '' },
+            { name: 'RTU2', ip: '192.168.200.10', suffix: '-2' },
+        ].map(c => ({ ...c,
+            card:    document.getElementById(`scada-iec-rtu-card${c.suffix}`),
+            dot:     document.getElementById(`scada-dot-rtu${c.suffix}`),
+            meas:    document.getElementById(`scada-meas-val${c.suffix}`),
+            breaker: document.getElementById(`scada-breaker${c.suffix}`),
+            seq:     document.getElementById(`scada-send-seq${c.suffix}`),
+        })).filter(c => c.card);
         const logEl         = document.getElementById('scada-iec-log');
         const channel       = document.getElementById('scada-iec-channel');
         const failoverBar   = document.getElementById('scada-failover-bar');
@@ -3639,13 +3645,23 @@ document.addEventListener('DOMContentLoaded', () => {
             return '';
         }
 
+        function renderRtu(c, s, offline) {
+            const up = !!(s && s.sessionUp), live = up && s.lastVal !== null;
+            c.card.className = `scada-iec-node-card ${live ? 'session-up' : offline ? '' : 'session-down'}`;
+            if (c.dot)     c.dot.className = `scada-iec-dot ${live ? 'up' : offline ? '' : 'down'}`;
+            // with the session down the last values are old: do not show them as current
+            if (c.meas)    c.meas.textContent = live ? s.lastVal.toFixed(3) : '—';
+            if (c.breaker) c.breaker.textContent = up && s.breaker ? s.breaker.toUpperCase() : '—';
+            if (c.seq)     c.seq.textContent = live && s.lastSendSeq !== null ? s.lastSendSeq : '—';
+        }
+
         function render(d) {
             if (!d || !d.ok || !d.running) {
                 // Container not reachable
                 sessionBadge.textContent = 'OFFLINE';
                 sessionBadge.className   = 'scada-iec-session-badge';
                 if (dotMaster) dotMaster.className = 'scada-iec-dot down';
-                if (dotRtu)    dotRtu.className    = 'scada-iec-dot';
+                rtuCards.forEach(c => renderRtu(c, null, true));
                 if (masterCard) masterCard.className = 'scada-iec-node-card session-down';
                 if (channel)   channel.className   = 'scada-iec-channel inactive';
                 if (svgLed)    svgLed.className.baseVal = 'mpls-status-led mpls-led-idle';
@@ -3654,7 +3670,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const up       = d.sessionUp;
+            const up       = d.sessionUp;      // at least one RTU: the SCADA uplink works
+            const sessions = rtuCards.map(c => (d.rtus || []).find(r => r.name ? r.name === c.name : r.ip === c.ip) || null);
+            const nUp      = sessions.filter(s => s && s.sessionUp).length;
+            const partial  = up && nUp < rtuCards.length;
             const fo       = d.failedOver;
             const iface    = d.activeIface || '—';
             // roles come from the SCADA log (normally eth1 = primary via dc1, eth2 = backup via dc2)
@@ -3663,27 +3682,24 @@ document.addEventListener('DOMContentLoaded', () => {
             const onBackup = fo || iface === backup;
 
             // ── Session badge ──────────────────────────────────────────
-            sessionBadge.textContent = up ? (onBackup ? '▲ BACKUP' : '● SESSION UP') : '○ CONNECTING';
-            sessionBadge.className   = 'scada-iec-session-badge' + (up ? (onBackup ? ' failover' : ' up') : '');
+            const count = `${nUp}/${rtuCards.length}`;
+            sessionBadge.textContent = !up ? '○ CONNECTING' : onBackup ? `▲ BACKUP ${count}` : partial ? `◐ ${count} SESSIONS UP` : `● ${count} SESSIONS UP`;
+            sessionBadge.className   = 'scada-iec-session-badge' + (!up ? '' : onBackup ? ' failover' : partial ? ' partial' : ' up');
 
             // ── Node card states ───────────────────────────────────────
             if (dotMaster) dotMaster.className = `scada-iec-dot ${up ? 'up' : 'down'}`;
-            if (dotRtu)    dotRtu.className    = `scada-iec-dot ${(up && d.lastVal !== null) ? 'up' : 'down'}`;
             if (masterCard) masterCard.className = `scada-iec-node-card ${up ? 'session-up' : 'session-down'}`;
-            if (rtuCard)    rtuCard.className   = `scada-iec-node-card ${(up && d.lastVal !== null) ? 'session-up' : ''}`;
 
             // ── Active interface badge ─────────────────────────────────
             if (ifaceBadge) {
                 ifaceBadge.textContent = onBackup ? `${iface} BACKUP` : `${iface} PRIMARY`;
                 ifaceBadge.className   = 'scada-iec-iface-badge' + (onBackup ? ' backup' : '');
             }
-            if (sessionVal) sessionVal.textContent = up ? 'ESTABLISHED' : 'DOWN';
-            if (lastTs)     lastTs.textContent     = d.lastTs || '—';
+            if (sessionVal) sessionVal.textContent = count;
+            if (lastTs)     lastTs.textContent     = sessions.map(s => s && s.lastTs).filter(Boolean).sort().pop() || '—';
 
             // ── RTU measurements ───────────────────────────────────────
-            if (measVal) measVal.textContent  = d.lastVal !== null ? d.lastVal.toFixed(3) : '—';
-            if (sendSeq) sendSeq.textContent  = d.lastSendSeq !== null ? d.lastSendSeq : '—';
-            if (quality) quality.textContent  = d.lastVal !== null ? 'GOOD' : '—';
+            rtuCards.forEach((c, i) => renderRtu(c, sessions[i]));
 
             // ── Channel visualiser ─────────────────────────────────────
             if (channel) channel.className = 'scada-iec-channel' +

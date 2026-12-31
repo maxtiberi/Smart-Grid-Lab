@@ -45,9 +45,28 @@ Gli elementi della Smart Grid generano traffici con esigenze molto diverse. Ogni
 | Flusso | Tra chi | Protocollo | Esigenza | Servizio IP/MPLS nel lab |
 |---|---|---|---|---|
 | **Teleprotezione** | RTU1 ↔ RTU2 (le due estremità della linea protetta) | IEC 61850 GOOSE | ritardo di pochi millisecondi, costante e prevedibile; nessuna perdita; ripristino immediato dopo un guasto di rete | VPLS 100 (L2) su LSP SR-TE a ritardo minimo, Flex-Algo 128 sul ritardo, TI-LFA |
-| **Telecontrollo** | centro SCADA ↔ RTU1 | IEC 60870-5-104 | affidabilità e continuità più che velocità; percorso di riserva verso il centro di controllo | VPRN 200 (L3VPN) con due gateway (dc1, dc2) e failover |
+| **Telecontrollo** | centro SCADA ↔ RTU1 e RTU2 | IEC 60870-5-104 | affidabilità e continuità più che velocità; percorso di riserva verso il centro di controllo | VPRN 200 (L3VPN) con due gateway (dc1, dc2) e failover |
 | **Servizi L2 dedicati** | RTU1 ↔ RTU2 su VLAN 802.1Q | traffico taggato (es. VLAN 200) | percorso scelto e garantito da un controllore centrale | EVPN su LSP calcolate dal PCE (§14) |
 | **Telemetria e gestione** | router → piattaforma di monitoraggio | gNMI | visibilità continua sullo stato della rete | gnmic → Prometheus → Grafana, dashboard |
+
+### Le due funzioni di ogni RTU: teleprotezione e SCADA
+
+Ogni RTU ospita **due funzioni diverse, per due servizi diversi**. Usano programmi, interfacce, protocolli e servizi di rete separati:
+
+| | Teleprotezione | Telecontrollo SCADA |
+|---|---|---|
+| **A che cosa serve** | proteggere la linea: lo scatto (**trip**) di una RTU viene ripetuto subito sull'altra, senza passare dal centro di controllo | sorvegliare e comandare a distanza: misure, stato del quadro, comandi apri/chiudi |
+| **Chi comunica** | RTU1 ↔ RTU2, direttamente | centro SCADA (192.168.200.1) ↔ ciascuna RTU |
+| **Protocollo** | IEC 61850 GOOSE, nel lab trasportato su UDP 61850 | IEC 60870-5-104, TCP 2404 |
+| **Servizio di rete** | VPLS 100 `TELEPROTECTION` (L2) | VPRN 200 `SCADA` / `RTU-SCADA` (L3) |
+| **Interfaccia della RTU** | `eth1` | `eth2` |
+| **Indirizzo di RTU1** | 192.168.100.3 | 192.168.200.20 |
+| **Indirizzo di RTU2** | 192.168.100.4 | 192.168.200.10 |
+| **Programma** | `tpt-daemon.py` | server IEC 104 (§5) |
+
+Le due funzioni sono indipendenti: se una si ferma, l'altra continua. Oggi non sono nemmeno collegate tra loro: un trip GOOSE non apre il quadro visto dallo SCADA.
+
+**Con la RTU1 fisica** (Arduino UNO Q, `./lab.sh rtu fisica`) sulla scheda gira solo la funzione SCADA, allo stesso indirizzo 192.168.200.20. La teleprotezione GOOSE di RTU1 resta nel container `RTU1`. Con la RTU1 virtuale girano entrambe nel container, ma lo SCADA ne riceve solo la misura, senza stato del quadro né comandi. La RTU2 è virtuale: entrambe le funzioni girano nel container `RTU2`.
 
 ### Che cosa aggiunge la rete IP/MPLS
 
@@ -166,7 +185,7 @@ Dall'host le porte 8850 degli RTU non sono raggiungibili: si usa `docker exec <R
 | SR1-ACC2 | 100.0.0.2 | 20004 (aggiunto il 1 dicembre 2026) | aggregazione |
 | ACCESS1-1 | 100.10.0.1 | 20010 | accesso: RTU1, VPLS 100, VPRN 200 |
 | ACCESS1-2 | 100.10.0.2 | 20011 | accesso (transito) |
-| ACCESS1-3 | 100.10.0.3 | 20013 | accesso: RTU2, VPLS 100 |
+| ACCESS1-3 | 100.10.0.3 | 20013 | accesso: RTU2, VPLS 100, VPRN 200 |
 
 ### Link tra router (tutti con metrica IS-IS 10)
 
@@ -190,7 +209,7 @@ Dall'host le porte 8850 degli RTU non sono raggiungibili: si usa `docker exec <R
 | RTU1 | eth1 | 192.168.100.3/24 | ACCESS1-1 `1/1/c3/1` | teleprotezione (VPLS 100) |
 | RTU1 | eth2 | 192.168.200.20/29 | ACCESS1-1 `1/1/c4/1` | SCADA (VPRN 200) |
 | RTU2 | eth1 | 192.168.100.4/24 | ACCESS1-3 `1/1/c3/1` | teleprotezione (VPLS 100) |
-| RTU2 | eth2 | 192.168.200.10/29 | ACCESS1-3 `1/1/c4/1` | **non servita** (nessuna VPRN su ACCESS1-3) |
+| RTU2 | eth2 | 192.168.200.10/29 | ACCESS1-3 `1/1/c4/1` | SCADA (VPRN 200) |
 | SCADA | eth1 | 192.168.200.1/29 | dc1 `1/1/c3/1` | primario |
 | SCADA | eth2 | — | dc2 `1/1/c3/1` | backup (failover) |
 
@@ -204,7 +223,7 @@ Dall'host le porte 8850 degli RTU non sono raggiungibili: si usa `docker exec <R
 | Servizio | Tipo | Dove | Cosa trasporta |
 |---|---|---|---|
 | 100 `TELEPROTECTION` | VPLS (spoke-sdp 100:100, **SDP 100 legato all'LSP SR-TE**, `sr-isis false`) | ACCESS1-1 ↔ ACCESS1-3, SAP `1/1/c3/1` | GOOSE RTU1 ↔ RTU2, rete 192.168.100.0/24 |
-| 200 `SCADA` / `RTU-SCADA` | VPRN (RD/RT 65000:200) | dc1, dc2 (gateway 192.168.200.2) e ACCESS1-1 (gateway 192.168.200.21) | IEC 104 SCADA ↔ RTU1, rete 192.168.200.0/29 |
+| 200 `SCADA` / `RTU-SCADA` | VPRN (RD/RT 65000:200) | dc1, dc2 (gateway 192.168.200.2), ACCESS1-1 (gateway 192.168.200.21) e ACCESS1-3 (gateway 192.168.200.9) | IEC 104 SCADA ↔ RTU1 e RTU2, reti 192.168.200.0/29, .16/29 e .8/29. ACCESS1-3 è più vicino a dc2: la policy BGP `SCADA-PREFER-DC1` gli fa preferire dc1, dove sta la linea attiva dello SCADA |
 
 - **Flex-Algo 128 e LSP SR-TE** (configurazione generata da `agentic-ip-lab/bin/lab-config.js`, vedi §9): la teleprotezione è sensibile a **delay e jitter**. Flex-Algo 128 con metrica `delay` è attivo su tutti i router (SID Flex-Algo 21001–21013, ritardo statico per interfaccia, admin-group `high-jitter` escluso dalla definizione). L'SDP 100 usa gli LSP SR-TE `to-ACCESS1-3` (ACCESS1-1) e `TO-ACCESS1-1` (ACCESS1-3): percorso primario **dinamico** `delay-dynamic` (CSPF con `metric-type delay`, senza hop) e standby `to-ACCESS1-3-backup` / `to-ACCESS1-1-backup` (hop `loose` via SR1-ACC1 / SR1-ACC2). Stato verificato il 6 novembre 2026: LSP, standby e SDP `up`, `check` allineato. Si vedono con `show router mpls sr-te-lsp path` (non con `show router mpls lsp`).
 - **Cosa serve perché l'LSP segua il ritardo** (scoperto sul lab): interfacce IS-IS dei link `point-to-point` (con `broadcast` i pseudonodi lasciano il ritardo incompleto e il CSPF restituisce metrica 16777215); `advertise-delay` e `traffic-engineering` in IS-IS su tutti i router; **ogni interfaccia di link abilitata sia in `mpls` sia in `rsvp`** (il CSPF scarta gli altri link: senza, l'alternativa via SR1-ACC1/SR1-ACC2 non è calcolabile). Un LSP SR-TE **non si riottimizza da solo** quando cambia il ritardo, nemmeno con `delay-metric-limit` o `resignal-on-igp-event`: serve il comando operativo `tools perform router "Base" mpls resignal sr-te-lsp "<lsp>" path "<path>"` (solo MD-CLI/SSH), che l'Agentic IP Lab esegue dopo ogni variazione di ritardo.
@@ -221,11 +240,11 @@ show system license                    show port
 
 | Host | Processi | Porte |
 |---|---|---|
-| RTU1, RTU2 | `tpt-daemon.py` (GOOSE, generatore di carico, API) e `rtu_responder.py` (server IEC 104) | GOOSE UDP **61850**, carico UDP **61851**, API HTTP **8850**, IEC 104 TCP **2404** |
-| SCADA | `scada_server.py` (client IEC 104 con failover primario/backup) | — |
+| RTU1, RTU2 | `tpt-daemon.py` (GOOSE, generatore di carico, API) e server IEC 104: `rtu_responder.py` su RTU1, `unoq/quadro/scada/rtu_quadro.py` su RTU2 (lo stesso quadro simulato della scheda fisica: stato e comandi apri/chiudi, `bash unoq/quadro/quadro.sh chiudi --rtu2`) | GOOSE UDP **61850**, carico UDP **61851**, API HTTP **8850**, IEC 104 TCP **2404** |
+| SCADA | `scada_server.py` (client IEC 104, una sessione per RTU, con failover primario/backup comune) | — |
 
 - **Teleprotezione (`tpt-daemon.py`):** macchina a stati IEC 61850-8-1 (GOOSE su UDP, codifica BER): battito ogni 1000 ms, raffica di ritrasmissioni a ogni trip/clear. Un trip ricevuto dal peer viene specchiato (intertripping); il clear resta un'azione esplicita dell'operatore. API: `/status /log /start /stop /trip /clear /telemetry /load /load/start /load/stop`.
-- **SCADA ↔ RTU1:** IEC 60870-5-104 su TCP/2404; se il collegamento primario cade, `failover.sh` sposta il servizio sul backup (documentazione in `SMART-GRID-DEMO/scada-simulator/README.md`).
+- **SCADA ↔ RTU1 e RTU2:** IEC 60870-5-104 su TCP/2404; se il collegamento primario cade, `failover.sh` sposta il servizio sul backup (documentazione in `SMART-GRID-DEMO/scada-simulator/README.md`).
 - **Servizi L2 con VLAN (traffico taggato):** per ogni servizio L2 l'RTU ha una sotto-interfaccia `eth1.<vlan>` (802.1Q) sul collegamento `eth1`, creata dal registro dei servizi (`services/`); oggi c'è la VLAN 200 (RTU1 172.16.200.1/24, RTU2 172.16.200.2/24). Vedi [`services/README.md`](services/README.md).
 - **File montati nei container** (da `network.yaml`): `./scripts/tpt-daemon.py` → `/app/tpt-daemon.py` e `./scada-simulator` → `/opt/scada`, entrambi relativi a **`SMART-GRID-DEMO/`**. Il daemon eseguito è quello di `SMART-GRID-DEMO/scripts/`, non quello di `SmartGrid-Nokia-Dashboard/scripts/`: vedi [rilascio del daemon](#rilasciare-un-nuovo-tpt-daemonpy).
 
@@ -494,7 +513,6 @@ Prima di fermare Agentic IP Lab con un guasto attivo usa `SIGTERM` (non `kill -9
 | Prestazioni | ~1000 pacchetti/s per porta d'ingresso (§8) | banda massima ~12 Mbit/s con pacchetti da 1514 byte |
 | Segment Routing | _Risolto il 1 dicembre 2026:_ SR1-ACC2 aveva il Node-SID mancante, ora ha 20004 (config salvata sul router e in `saved-configs/`). L'originale è in `saved-configs/orig-pre-pce/` | — |
 | Nomi interfaccia | su SR1-ACC2 l'interfaccia `TO-DC1` è collegata a **dc2**; su SR1-ACC1 l'interfaccia verso ACCESS1-1 si chiama `TO-ACCESS-1-1` (con trattino in più) | solo estetico, ma attenzione negli script che usano i nomi |
-| Servizio SCADA di RTU2 | RTU2 ha `eth2` 192.168.200.10/29 ma ACCESS1-3 non ha la VPRN 200 | la gamba SCADA di RTU2 non è servita; il SCADA parla solo con RTU1 |
 | IS-IS | sui dc esiste un'istanza `isis 0` vuota | usare sempre l'istanza **1** nei comandi e nei path gNMI |
 | Etichette | nella mappa MPLS di `smart-grid.html` e in `diagrams.html` RTU1 e RTU2 hanno gli IP di management **scambiati** (reali: RTU1 `.6`, RTU2 `.7`; `telemetry.html` è corretto) | solo documentazione a video |
 | README della dashboard | in inglese e meno aggiornato di questo (per esempio sull'apertura del file locale) | la pagina è servita da http://<IP-SERVER>:3000/smart-grid.html |
@@ -586,7 +604,7 @@ Il processo completo di creazione di servizi e LSP, con gli schemi, è in [`docs
 La pagina (IT/EN) ha la stessa grafica di `pce.html`:
 
 - **mappa**: servizi L2 e telecontrollo SCADA sui link della rete; alone e frecce per i servizi su LSP del PCE, tratteggio per quelli su SR-ISIS (percorso IGP stimato). Clic su un router, sullo SCADA o su una riga del registro per evidenziare, `Esc` per azzerare; i pulsanti «Mostra» accendono e spengono servizi L2, SCADA e metriche;
-- **Telecontrollo SCADA** (VPRN 200, IEC 60870-5-104): sessione, uplink attivo (primario o backup), percorso e, per ogni RTU, se è **fisica** (Arduino UNO Q, `./lab.sh rtu fisica`) o **virtuale** (container) e l'ultima misura. RTU2 compare come «non servita» finché su ACCESS1-3 manca la VPRN 200: dopo averla configurata, imposta `served: true` in `config.json`, sezione `topology.scada`;
+- **Telecontrollo SCADA** (VPRN 200, IEC 60870-5-104): sessione, uplink attivo (primario o backup), percorso e, per ogni RTU, se è **fisica** (Arduino UNO Q, `./lab.sh rtu fisica`) o **virtuale** (container), la sessione, lo stato del quadro e l'ultima misura. Una RTU con `served: false` in `config.json`, sezione `topology.scada`, compare come «non servita»;
 - **terminale interattivo** in fondo alla pagina: un blocco di contesto è *derivato* da TED, registro e LSP del PCE (ed è etichettato così). Comandi locali: `help`, `nodes`, `services`, `select <router>`, `trace <servizio>`, `disconnect`, `clear`, `history`. `show …`, `ping …` e `traceroute …` vengono **eseguiti davvero sul router selezionato** via SSH (filtri `| match`, `| count`, `| no-more`); frecce per la cronologia, `Tab` per completare;
 - registro dei servizi L2, modulo del nuovo servizio, anteprima e log delle operazioni.
 

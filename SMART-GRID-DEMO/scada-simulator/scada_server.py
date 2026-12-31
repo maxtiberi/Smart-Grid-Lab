@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
 """
-SCADA master simulator (IEC 60870-5-104 client) with application-level
-primary/backup link failover.
+SCADA master simulator (IEC 60870-5-104 client) for one or more RTUs, with
+application-level primary/backup link failover.
 
 Network model
 -------------
-Both SCADA and RTU expose a single "service" IP (192.168.200.1 on SCADA,
-192.168.200.2 on RTU) that is mounted on whichever physical interface
-(eth1 = primary, eth2 = backup) is currently active. Failover happens
-in two coordinated steps when the active path is lost:
+The SCADA has a single service IP (192.168.200.1) mounted on whichever NIC is
+active (eth1 = primary via dc1, eth2 = backup via dc2). Every RTU has its own
+address, reached through the PE gateway:
 
-  1. The application detects loss-of-keepalive (TESTFR timeout, TCP
-     reset, or send error) on the active socket.
-  2. It calls ./failover.sh <new_iface> which removes the service IP
-     from the failed NIC, adds it to the standby NIC, and emits a
-     gratuitous ARP so upstream switches relearn the MAC.
-  3. It opens a fresh TCP connection — this time bound to the new
-     local interface using SO_BINDTODEVICE — and re-issues STARTDT.
+  RTU1  192.168.200.20  (ACCESS1-1)
+  RTU2  192.168.200.10  (ACCESS1-3)
 
-This file is the SCADA side. rtu_responder.py is the RTU side. They
-share iec104.py for framing.
+There is one TCP session, and one thread, per RTU. They all share the service
+IP, so the active link is a common decision taken by class Link:
+
+  1. A session detects loss-of-keepalive (TESTFR timeout, TCP reset, or send
+     error) and retries.
+  2. When it considers the active link lost it asks for a move. The move is
+     refused while another RTU has a working session: that link is fine and the
+     problem is on the side of the RTU that is asking.
+  3. Otherwise ./failover.sh <new_iface> moves the service IP and emits a
+     gratuitous ARP, and all the sessions reopen from there (SO_BINDTODEVICE).
+
+This file is the SCADA side. rtu_responder.py and unoq/quadro/scada/rtu_quadro.py
+are the RTU side. iec104.py has the framing.
 
 Failover requirements (CAP_NET_ADMIN / root):
   - The script needs to run `ip addr {add,del}` and `arping`. In
@@ -33,18 +38,21 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 from iec104 import (
     U_STARTDT_ACT, U_STARTDT_CON,
     U_TESTFR_ACT, U_TESTFR_CON,
     build_s_frame, build_u_frame,
-    parse_asdu_measured_float, parse_frame,
+    parse_asdu_measured_float, parse_asdu_single_point, parse_frame,
 )
 
 # --- Defaults; override via CLI flags or env --------------------------------
 
-DEFAULT_RTU_IP     = os.environ.get("SCADA_RTU_IP",     "192.168.200.20")
+# RTUs to poll: "NAME=IP,NAME=IP". SCADA_RTU_IP (a single RTU) is still accepted.
+DEFAULT_RTUS       = (os.environ.get("SCADA_RTUS") or os.environ.get("SCADA_RTU_IP")
+                      or "RTU1=192.168.200.20,RTU2=192.168.200.10")
 DEFAULT_RTU_PORT   = int(os.environ.get("SCADA_RTU_PORT", "2404"))
 DEFAULT_PRIMARY    = os.environ.get("SCADA_PRIMARY_IF",  "eth1")
 DEFAULT_BACKUP     = os.environ.get("SCADA_BACKUP_IF",   "eth2")
@@ -52,10 +60,10 @@ DEFAULT_SVC_IP     = os.environ.get("SCADA_SVC_IP",      "192.168.200.1")
 DEFAULT_SVC_CIDR   = int(os.environ.get("SCADA_SVC_CIDR", "29"))
 DEFAULT_FAILOVER   = os.environ.get("SCADA_FAILOVER_SH",
                                     os.path.join(os.path.dirname(__file__), "failover.sh"))
-# RTU subnet route: must point to the PE gateway that carries the L3VPN to the RTU.
+# RTU subnet routes (comma separated): must point to the PE gateway that carries the L3VPN to the RTU.
 # Applied at startup and again after every interface failover so the kernel
 # routing table is always consistent regardless of which NIC is active.
-DEFAULT_RTU_SUBNET = os.environ.get("SCADA_RTU_SUBNET", "192.168.200.16/29")
+DEFAULT_RTU_SUBNET = os.environ.get("SCADA_RTU_SUBNET", "192.168.200.16/29,192.168.200.8/29")
 DEFAULT_GW         = os.environ.get("SCADA_GW",         "192.168.200.2")
 
 # IEC 104 timers (defaults in seconds; spec defaults are t0=30, t1=15, t2=10, t3=20)
@@ -64,8 +72,25 @@ T3_INTERVAL = float(os.environ.get("SCADA_T3", "20"))  # TESTFR keepalive interv
 CONNECT_TIMEOUT = float(os.environ.get("SCADA_T0", "10"))
 
 
-def log(msg: str) -> None:
-    print(f"[{time.strftime('%H:%M:%S')}] SCADA {msg}", flush=True)
+def log(msg: str, rtu: str = "") -> None:
+    """One line per event. With an RTU name the line is tagged "[RTU1]": the
+    dashboard (lib/scada.js) uses the tag to tell the sessions apart."""
+    tag = f"[{rtu}] " if rtu else ""
+    # single write: lines from different threads must not mix
+    sys.stdout.write(f"[{time.strftime('%H:%M:%S')}] SCADA {tag}{msg}\n")
+    sys.stdout.flush()
+
+
+def parse_rtus(text: str) -> list:
+    """"RTU1=192.168.200.20,RTU2=192.168.200.10" -> [(name, ip), ...].
+    An entry without a name takes RTU<position>."""
+    rtus = []
+    for n, item in enumerate((x.strip() for x in text.split(",") if x.strip()), 1):
+        name, sep, ip = item.partition("=")
+        rtus.append((name.strip(), ip.strip()) if sep else (f"RTU{n}", item))
+    if not rtus or any(not n or not ip for n, ip in rtus) or len({n for n, _ in rtus}) != len(rtus):
+        raise ValueError(f"invalid RTU list: {text!r}")
+    return rtus
 
 
 def run_failover_script(script: str, iface: str) -> bool:
@@ -84,6 +109,12 @@ def run_failover_script(script: str, iface: str) -> bool:
     if result.stdout.strip():
         log(f"failover.sh: {result.stdout.strip()}")
     return True
+
+
+def ensure_routes(rtu_subnets: str, gateway: str) -> None:
+    for subnet in (x.strip() for x in rtu_subnets.split(",")):
+        if subnet:
+            ensure_route(subnet, gateway)
 
 
 def ensure_route(rtu_subnet: str, gateway: str) -> None:
@@ -170,15 +201,22 @@ class SessionFailed(Exception):
     """Raised when the current TCP session is unhealthy and we should retry."""
 
 
-def run_session(local_iface: str, rtu_ip: str, rtu_port: int) -> None:
-    """One end-to-end session on a given interface. Returns when the session ends
-    (either because the link failed or because the program was interrupted)."""
-    log(f"connecting via {local_iface} -> {rtu_ip}:{rtu_port}")
+def run_session(local_iface: str, rtu_ip: str, rtu_port: int, name: str = "",
+                on_up=lambda: True, still_valid=lambda: True) -> None:
+    """One end-to-end session on a given interface. Always ends with SessionFailed.
+
+    on_up() is called when the session is established; still_valid() is polled
+    while it runs. When either returns False the service IP has moved to the
+    other NIC: this session cannot work any more and is closed."""
+    def say(msg: str) -> None:
+        log(msg, name)
+
+    say(f"connecting via {local_iface} -> {rtu_ip}:{rtu_port}")
     try:
         sock = open_bound_socket(local_iface, rtu_ip, rtu_port)
     except (ConnectionError, socket.timeout, OSError) as e:
         raise SessionFailed(f"TCP connect failed: {e}")
-    log(f"TCP up on {local_iface}; sending STARTDT")
+    say(f"TCP up on {local_iface}; sending STARTDT")
 
     buf = bytearray()
     send_seq = 0
@@ -197,7 +235,10 @@ def run_session(local_iface: str, rtu_ip: str, rtu_port: int) -> None:
     if kind != "U" or fields["function"] != U_STARTDT_CON:
         sock.close()
         raise SessionFailed(f"expected STARTDT_CON, got {kind} {fields}")
-    log("STARTDT_CON received — session up")
+    if not on_up():
+        sock.close()
+        raise SessionFailed("link moved")
+    say("STARTDT_CON received — session up")
 
     last_keepalive_sent = time.monotonic()
     awaiting_testfr_con = False
@@ -206,6 +247,8 @@ def run_session(local_iface: str, rtu_ip: str, rtu_port: int) -> None:
     try:
         while True:
             now = time.monotonic()
+            if not still_valid():
+                raise SessionFailed("link moved")
 
             # T3: send TESTFR_ACT periodically if idle
             if not awaiting_testfr_con and (now - last_keepalive_sent) >= T3_INTERVAL:
@@ -216,7 +259,7 @@ def run_session(local_iface: str, rtu_ip: str, rtu_port: int) -> None:
                 awaiting_testfr_con = True
                 testfr_deadline = now + T1_TIMEOUT
                 last_keepalive_sent = now
-                log("-> RTU TESTFR_ACT (keepalive)")
+                say("-> RTU TESTFR_ACT (keepalive)")
 
             # T1: TESTFR_CON must arrive within T1_TIMEOUT
             if awaiting_testfr_con and now > testfr_deadline:
@@ -236,11 +279,11 @@ def run_session(local_iface: str, rtu_ip: str, rtu_port: int) -> None:
                 fn = fields["function"]
                 if fn == U_TESTFR_CON:
                     awaiting_testfr_con = False
-                    log("<- RTU TESTFR_CON")
+                    say("<- RTU TESTFR_CON")
                 elif fn == U_TESTFR_ACT:
                     sock.sendall(build_u_frame(U_TESTFR_CON))
                 else:
-                    log(f"<- RTU U fn=0x{fn:02x}")
+                    say(f"<- RTU U fn=0x{fn:02x}")
 
             elif kind == "S":
                 # RTU acked some of our I-frames; nothing to track on master side.
@@ -250,11 +293,15 @@ def run_session(local_iface: str, rtu_ip: str, rtu_port: int) -> None:
                 recv_seq = (fields["send_seq"] + 1) & 0x7FFF
                 unacked_in += 1
                 meas = parse_asdu_measured_float(fields["asdu"])
+                point = parse_asdu_single_point(fields["asdu"])
                 if meas is not None:
-                    log(f"<- RTU I send={fields['send_seq']} ioa={meas['ioa']} "
+                    say(f"<- RTU I send={fields['send_seq']} ioa={meas['ioa']} "
                         f"val={meas['value']:.3f} q=0x{meas['quality']:02x}")
+                elif point is not None:
+                    say(f"<- RTU I send={fields['send_seq']} ioa={point['ioa']} "
+                        f"breaker={'closed' if point['on'] else 'open'} q=0x{point['quality']:02x}")
                 else:
-                    log(f"<- RTU I send={fields['send_seq']} (unhandled ASDU type)")
+                    say(f"<- RTU I send={fields['send_seq']} (unhandled ASDU type)")
                 if unacked_in >= K_ACK:
                     sock.sendall(build_s_frame(recv_seq))
                     unacked_in = 0
@@ -286,9 +333,131 @@ def _is_transient_connect_error(msg: str) -> bool:
     )
 
 
+class Link:
+    """The active link (NIC + service IP), shared by the sessions of all the RTUs."""
+
+    def __init__(self, args):
+        self.args = args
+        self.interfaces = [args.primary_if, args.backup_if]
+        self.active_idx = 0
+        self.generation = 0        # changes at every move
+        self.up = set()            # RTUs with a session established on the active link
+        self.lock = threading.RLock()
+
+    def current(self) -> tuple:
+        with self.lock:
+            return self.active_idx, self.interfaces[self.active_idx], self.generation
+
+    def session_up(self, name: str, generation: int) -> bool:
+        with self.lock:
+            if generation != self.generation:
+                return False
+            self.up.add(name)
+            return True
+
+    def session_down(self, name: str) -> None:
+        with self.lock:
+            self.up.discard(name)
+
+    def routes(self) -> None:
+        if not self.args.no_route:
+            with self.lock:
+                ensure_routes(self.args.rtu_subnet, self.args.gateway)
+
+    def place_service_ip(self, idx: int) -> bool:
+        return (self.args.no_failover_script
+                or run_failover_script(self.args.failover_script, self.interfaces[idx]))
+
+    def move(self, name: str, generation: int, idx: int, reason: str) -> bool:
+        """Move everything to interfaces[idx], unless another RTU is working on the
+        active link. True if the caller must reconnect on a different link."""
+        with self.lock:
+            if generation != self.generation:
+                return True        # another RTU has already moved the link
+            if self.up:
+                log(f"{reason}, but {', '.join(sorted(self.up))} is working on "
+                    f"{self.interfaces[self.active_idx]} — link not moved", name)
+                return False
+            log(reason, name)
+            if not self.place_service_ip(idx):
+                log("failover script failed — staying on the same link", name)
+                return False
+            self.active_idx = idx
+            self.generation += 1
+            # The kernel may have purged the routes of the old NIC.
+            self.routes()
+            return True
+
+
+def rtu_loop(name: str, ip: str, link: Link, args, stop: threading.Event) -> None:
+    """Keep the session with one RTU alive, forever.
+
+    Failover policy: a working session on the backup is never interrupted, but after
+    --backup-retries failed attempts there we go back to the primary, so an outage of
+    the RTUs (not of the line) recovers by itself on the preferred path.
+    Manual failback: run  failover.sh <primary-if>  inside the container, then
+    restart this process."""
+    transient_fails = 0     # consecutive transient connect failures on the primary
+    backup_fails = 0        # consecutive failed attempts on the backup
+    seen_generation = None
+
+    while not stop.is_set():
+        idx, iface, generation = link.current()
+        if generation != seen_generation:
+            transient_fails = backup_fails = 0
+            seen_generation = generation
+        try:
+            run_session(iface, ip, args.rtu_port, name,
+                        on_up=lambda: link.session_up(name, generation),
+                        still_valid=lambda: link.current()[2] == generation and not stop.is_set())
+            raise SessionFailed("session ended unexpectedly")
+        except SessionFailed as e:
+            err = str(e)
+        finally:
+            link.session_down(name)
+        if stop.is_set():
+            return
+        log(f"session on {iface} failed: {err}", name)
+        if link.current()[2] != generation:
+            continue                       # the link has moved: reconnect at once
+        connect_failed = "TCP connect failed" in err
+
+        if idx == 0:
+            # EHOSTUNREACH / ENETUNREACH / timeout on the primary usually means the
+            # kernel route isn't ready yet (startup race) or the L3VPN path is
+            # momentarily down. Retry up to --primary-retries times before asking for
+            # the backup. Hard failures (reset, STARTDT/TESTFR timeout) ask at once.
+            if connect_failed and _is_transient_connect_error(err):
+                transient_fails += 1
+            else:
+                transient_fails = args.primary_retries
+            if transient_fails < args.primary_retries:
+                log(f"primary {iface}: transient connect error "
+                    f"({transient_fails}/{args.primary_retries}) — retrying in {args.retry_delay}s", name)
+                link.routes()              # in case they were lost after a link flap
+            else:
+                if link.move(name, generation, 1,
+                             f"primary {iface} failed — failing over to backup {link.interfaces[1]}"):
+                    continue
+                transient_fails = 0        # refused: start counting again
+        else:
+            backup_fails = backup_fails + 1 if connect_failed else 0
+            if backup_fails >= args.backup_retries:
+                if link.move(name, generation, 0,
+                             f"backup {iface}: {backup_fails} failed attempts — "
+                             f"returning to primary {link.interfaces[0]}"):
+                    continue
+                backup_fails = 0
+            else:
+                log(f"backup {iface} session lost — retrying in {args.retry_delay}s "
+                    f"(manual failback: run 'failover.sh {link.interfaces[0]}' + restart)", name)
+        stop.wait(args.retry_delay)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="SCADA IEC 104 client with primary/backup failover")
-    ap.add_argument("--rtu-ip", default=DEFAULT_RTU_IP)
+    ap.add_argument("--rtus", "--rtu-ip", default=DEFAULT_RTUS,
+                    help="RTUs to poll, NAME=IP separated by commas (default: %(default)s)")
     ap.add_argument("--rtu-port", type=int, default=DEFAULT_RTU_PORT)
     ap.add_argument("--primary-if", default=DEFAULT_PRIMARY)
     ap.add_argument("--backup-if", default=DEFAULT_BACKUP)
@@ -308,128 +477,43 @@ def main() -> int:
                          "the primary (default: 2). Without this an outage of the RTU itself "
                          "would strand the session on a backup path that may not be usable.")
     ap.add_argument("--rtu-subnet", default=DEFAULT_RTU_SUBNET,
-                    help="RTU subnet CIDR reachable via --gateway (default: 192.168.200.16/29)")
+                    help="RTU subnet CIDRs reachable via --gateway, separated by commas (default: %(default)s)")
     ap.add_argument("--gateway", default=DEFAULT_GW,
-                    help="PE gateway IP for the RTU subnet route (default: 192.168.200.2)")
+                    help="PE gateway IP for the RTU subnet routes (default: 192.168.200.2)")
     ap.add_argument("--no-route", action="store_true",
                     help="Skip ip route replace calls (use when route is managed externally)")
     args = ap.parse_args()
+    try:
+        rtus = parse_rtus(args.rtus)
+    except ValueError as e:
+        ap.error(str(e))
 
-    interfaces = [args.primary_if, args.backup_if]
-    active_idx = 0
-    # Counts consecutive transient failures on the primary (EHOSTUNREACH / timeout).
-    # Reset to 0 after any successful session.  Reaching primary_retries triggers
-    # real failover even for transient errors (avoids stuck-on-primary forever).
-    primary_transient_fails = 0
-    backup_fails = 0
-
+    link = Link(args)
     log(f"start: primary={args.primary_if} backup={args.backup_if} "
-        f"target={args.rtu_ip}:{args.rtu_port} "
+        f"target={','.join(f'{n}={ip}' for n, ip in rtus)} port={args.rtu_port} "
         f"primary-retries={args.primary_retries}")
 
-    # ── Startup address ──────────────────────────────────────────────────────
     # After a restart the service IP may still sit on the other NIC (left there by an
     # earlier failover): connecting from the primary without it can only time out.
-    if not args.no_failover_script:
-        run_failover_script(args.failover_script, args.primary_if)
+    link.place_service_ip(0)
+    # The routes to the RTUs must exist before the first connect attempt.
+    link.routes()
 
-    # ── Startup route ────────────────────────────────────────────────────────
-    # Ensure the L3VPN path to the RTU subnet exists before the first connect
-    # attempt.  The route survives reboots of the far-end PE but may be lost
-    # after a link-down event, so we re-apply it after every failover as well.
-    if not args.no_route:
-        ensure_route(args.rtu_subnet, args.gateway)
-
-    while True:
-        iface = interfaces[active_idx]
-        session_failed_msg: str | None = None
-        try:
-            run_session(iface, args.rtu_ip, args.rtu_port)
-            # run_session only returns by raising; if it does return, treat as failure
-            raise SessionFailed("session ended unexpectedly")
-        except SessionFailed as e:
-            session_failed_msg = str(e)
-            log(f"session on {iface} failed: {e}")
-            # Any successful session (past the STARTDT handshake) resets the
-            # transient-failure counter — the link is genuinely working.
-            if active_idx == 0 and "TCP connect failed" not in session_failed_msg:
-                primary_transient_fails = 0
-        except KeyboardInterrupt:
-            log("interrupted")
-            return 0
-
-        # Failover policy: a working session on the backup is never interrupted, but
-        # after --backup-retries failed attempts there we go back to the primary, so an
-        # outage of the RTU (not of the line) recovers by itself on the preferred path.
-        # Manual failback: run  failover.sh <primary-if>  inside the container,
-        # then restart this process.
-        if active_idx == 0:
-            err = session_failed_msg or ""
-
-            # ── Transient-connect retry on primary ──────────────────────────
-            # EHOSTUNREACH / ENETUNREACH / timeout on the primary usually means
-            # the kernel route isn't ready yet (startup race) or the L3VPN path
-            # is momentarily down.  Retry up to --primary-retries times before
-            # committing to permanent failover so we don't strand on the backup
-            # path because of a 200 ms routing-table gap at boot.
-            if _is_transient_connect_error(err):
-                primary_transient_fails += 1
-                remaining = args.primary_retries - primary_transient_fails
-                if remaining > 0:
-                    log(f"primary {iface}: transient connect error "
-                        f"({primary_transient_fails}/{args.primary_retries}) — "
-                        f"retrying primary in {args.retry_delay}s "
-                        f"({remaining} attempt(s) left before failover)")
-                    # Re-apply route in case it was lost after a link flap.
-                    if not args.no_route:
-                        ensure_route(args.rtu_subnet, args.gateway)
-                    time.sleep(args.retry_delay)
-                    continue   # stay on active_idx=0 (primary)
-                else:
-                    log(f"primary {iface}: transient error limit reached "
-                        f"({args.primary_retries} attempts) — triggering failover")
-
-            # ── Primary failed hard (or retries exhausted): move to backup ──
-            primary_transient_fails = 0
-            next_iface = interfaces[1]
-            log(f"primary {iface} failed — failing over to backup {next_iface}")
-
-            if not args.no_failover_script:
-                ok = run_failover_script(args.failover_script, next_iface)
-                if not ok:
-                    log("failover script failed — retrying primary after delay")
-                    time.sleep(args.retry_delay)
-                    continue          # stay on primary_idx=0, try again
-
-            active_idx = 1
-            backup_fails = 0
-
-            # ── Post-failover route ──────────────────────────────────────────
-            # The kernel may have purged routes associated with the old NIC
-            # after the link-down event.  Re-apply the RTU subnet route so the
-            # new interface binding can reach the RTU via the PE gateway.
-            if not args.no_route:
-                ensure_route(args.rtu_subnet, args.gateway)
-
-        else:
-            # ── On backup: retry a few times, then go back to the primary ─────
-            if "TCP connect failed" in (session_failed_msg or ""):
-                backup_fails += 1
-            else:
-                backup_fails = 0      # there was a session: give the backup a fresh start
-            if backup_fails >= args.backup_retries:
-                log(f"backup {iface}: {backup_fails} failed attempts — returning to primary {interfaces[0]}")
-                if args.no_failover_script or run_failover_script(args.failover_script, interfaces[0]):
-                    active_idx = 0
-                    primary_transient_fails = 0
-                backup_fails = 0
-                if not args.no_route:
-                    ensure_route(args.rtu_subnet, args.gateway)
-            else:
-                log(f"backup {iface} session lost — retrying in {args.retry_delay}s "
-                    f"(manual failback: run 'failover.sh {interfaces[0]}' + restart)")
-
-        time.sleep(args.retry_delay)
+    stop = threading.Event()
+    threads = [threading.Thread(target=rtu_loop, args=(n, ip, link, args, stop), name=n, daemon=True)
+               for n, ip in rtus]
+    for t in threads:
+        t.start()
+    try:
+        while all(t.is_alive() for t in threads):
+            time.sleep(1)
+    except KeyboardInterrupt:
+        log("interrupted")
+        return 0
+    finally:
+        stop.set()
+    log("a session thread died: exiting")
+    return 1
 
 
 if __name__ == "__main__":
