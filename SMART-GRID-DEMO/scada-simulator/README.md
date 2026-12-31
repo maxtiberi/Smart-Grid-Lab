@@ -21,7 +21,8 @@ In the Smart-Grid lab (`network.yaml`) the SCADA keeps one session per RTU, RTU1
 `SCADA_RTUS`. All the sessions share the service IP, so they also share the active link:
 
 - if one RTU goes down while another one works, the link does not move and the SCADA keeps retrying;
-- if no RTU works any more, the service IP moves to the backup NIC and all the sessions reopen there.
+- an unreachable RTU does not move the link while another one is still trying to connect on it;
+- if every RTU has run out of attempts on the link, the service IP moves to the backup NIC and all the sessions reopen there.
 
 Log lines carry the RTU name (`SCADA [RTU2] <- RTU I ...`). The breaker state (IOA 1001) is logged as
 `breaker=closed` or `breaker=open`.

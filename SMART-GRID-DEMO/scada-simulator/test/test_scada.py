@@ -41,13 +41,27 @@ class RtuList(unittest.TestCase):
                 S.parse_rtus(bad)
 
 
-class SharedLink(unittest.TestCase):
-    """run_session is replaced by a fake network: works[(rtu, nic)] says if a session holds."""
+class TransientErrors(unittest.TestCase):
+    def test_glibc_and_musl_messages(self):
+        for text in ("[Errno 101] Network is unreachable", "[Errno 101] Network unreachable",
+                     "[Errno 113] Host is unreachable", "timed out"):
+            self.assertTrue(S._is_transient_connect_error("TCP connect failed: " + text), text)
+        self.assertFalse(S._is_transient_connect_error("TCP connect failed: [Errno 111] Connection refused"))
 
-    def run_rtus(self, works, until, seconds=3, **kw):
-        link, stop, original = S.Link(arguments(**kw)), threading.Event(), S.run_session
+
+class SharedLink(unittest.TestCase):
+    """run_session is replaced by a fake network: works[(rtu, nic)] says if a session holds,
+    connect[rtu] how long its connection takes."""
+
+    def run_rtus(self, works, until, seconds=3, connect={}, **kw):
+        link, stop, original = S.Link(arguments(**kw), ["RTU1", "RTU2"]), threading.Event(), S.run_session
 
         def fake(iface, ip, port, name, on_up, still_valid):
+            end = time.time() + connect.get(name, 0)
+            while time.time() < end:
+                if not still_valid():
+                    raise S.SessionFailed("link moved")
+                time.sleep(0.002)
             if not works.get((name, iface)):
                 raise S.SessionFailed("TCP connect failed: timed out")
             if not on_up():
@@ -82,6 +96,18 @@ class SharedLink(unittest.TestCase):
         self.assertTrue(ok, out)
         self.assertNotIn("[RTU1] session on", out)
         self.assertIn("RTU1 is working on eth1", out)
+
+    def test_unreachable_rtu2_lets_rtu1_connect(self):
+        """Outage of 31/12/2026: no session up, RTU2 without a route, RTU1 slow to connect."""
+        works = {("RTU1", "eth1"): True, ("RTU1", "eth2"): True}
+        ok, out = self.run_rtus(works, lambda l, o: "RTU1" in l.up, connect={"RTU1": 0.3})
+        self.assertTrue(ok, out)
+        self.assertNotIn("failing over to backup eth2\n", out)       # the refused moves go on with ", but …"
+
+    def test_unreachable_rtu2_does_not_hold_rtu1_on_a_dead_line(self):
+        ok, out = self.run_rtus({("RTU1", "eth2"): True}, lambda l, o: "RTU1" in l.up, connect={"RTU1": 0.05})
+        self.assertTrue(ok, out)
+        self.assertEqual(out.count("failing over to backup eth2\n"), 1, out)
 
     def test_line_down_moves_both(self):
         works = {("RTU1", "eth1"): True, ("RTU2", "eth1"): True, ("RTU1", "eth2"): True, ("RTU2", "eth2"): True}
