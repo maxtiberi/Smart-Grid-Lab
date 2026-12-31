@@ -45,6 +45,10 @@ function docker(...args) {
     if (r.status !== 0) throw new Error(`docker ${args.slice(0, 3).join(' ')}: ${(r.stderr || '').trim() || 'errore ' + r.status}`);
     return r.stdout;
 }
+// pkill in una sessione sua: nella stessa shell che poi avvia il programma troverebbe, e fermerebbe, anche quella
+function ferma(nodo, ...programmi) {
+    for (const p of programmi) spawnSync('docker', ['exec', nodo, 'pkill', '-f', p]);
+}
 async function router(commit) {
     for (const [nodo, comandi] of Object.entries(COMANDI)) {
         const out = await sros(nodo, ['edit-config private', ...comandi, 'exit all', 'validate', 'compare', commit ? 'commit' : 'discard', 'quit-config']);
@@ -56,8 +60,8 @@ async function router(commit) {
 function rtu2() {
     docker('exec', 'RTU2', 'mkdir', '-p', '/opt/quadro');
     if (!docker('exec', 'RTU2', 'sh', '-c', 'ls /opt/quadro').trim()) docker('cp', path.join(ROOT, 'unoq', 'quadro') + '/.', 'RTU2:/opt/quadro');
-    docker('exec', 'RTU2', 'sh', '-c', `ip route replace 192.168.200.0/29 via 192.168.200.9
-        pkill -f '[r]tu_responder.py'; pkill -f '[r]tu_quadro.py'; sleep 1
+    ferma('RTU2', 'rtu_responder.py', 'rtu_quadro.py');
+    docker('exec', 'RTU2', 'sh', '-c', `sleep 1; ip route replace 192.168.200.0/29 via 192.168.200.9
         PYTHONDONTWRITEBYTECODE=1 RTU_BIND=192.168.200.10 nohup python3 /opt/quadro/scada/rtu_quadro.py --config /opt/quadro/deploy/rtu2.json --senza-bridge >/tmp/rtu-quadro.log 2>&1 </dev/null &`);
     console.log('✓ RTU2: quadro simulato avviato');
 }
@@ -69,7 +73,8 @@ function scada() {
         docker('exec', 'SCADA', 'mkdir', '-p', dir);
         docker('cp', path.join(ROOT, 'SMART-GRID-DEMO', 'scada-simulator') + '/.', `SCADA:${dir}`);
     }
-    docker('exec', 'SCADA', 'sh', '-c', `pkill -f '[s]cada_server.py'; sleep 1
+    ferma('SCADA', 'scada_server.py');
+    docker('exec', 'SCADA', 'sh', '-c', `sleep 1
         PYTHONDONTWRITEBYTECODE=1 SCADA_RTUS=RTU1=192.168.200.20,RTU2=192.168.200.10 SCADA_SVC_IP=192.168.200.1 SCADA_SVC_CIDR=29 SCADA_PRIMARY_IF=eth1 SCADA_BACKUP_IF=eth2 nohup python3 ${dir}/scada_server.py >/tmp/scada.log 2>&1 </dev/null &`);
     console.log(`✓ SCADA riavviato da ${dir}: una sessione per RTU1 e una per RTU2`);
 }
