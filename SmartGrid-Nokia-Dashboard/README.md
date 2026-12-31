@@ -75,7 +75,7 @@ Combines animated power-grid simulation with live telemetry from real Nokia SR-1
 | `lib/telemetry.js` | SR-TE LSPs, telemetry and SSE streams |
 | `lib/health.js` | access and link health polls |
 | `lib/pce-proxy.js` | proxy `/api/pce/*` → pce-bridge |
-| `lib/scada.js` | parses the SCADA log for `/api/scada/status` (IEC 104 session, active uplink, last measurement, stale log) |
+| `lib/scada.js` | parses the SCADA log for `/api/scada/status` (active uplink and, for each RTU in `rtus`, IEC 104 session, breaker state, last measurement, stale log) |
 | `lib/cli.js` | `/api/cli`: read-only router commands for the `services.html` terminal (allowlist `show` / `ping` / `traceroute`, filters `\| match`, `\| count`, `\| no-more`) |
 
 `services.js` (L2 services) and `scenarios.js` (PCE scenarios) are separate modules mounted on `/api/services` and `/api/pce/scenarios`.

@@ -2024,7 +2024,7 @@
                     <div class="scada-iec-stats">
                         <div class="scada-iec-stat">
                             <span class="scada-iec-stat-val" id="scada-session-val">—</span>
-                            <span class="scada-iec-stat-lbl">Session</span>
+                            <span class="scada-iec-stat-lbl">Sessions up</span>
                         </div>
                         <div class="scada-iec-stat">
                             <span class="scada-iec-stat-val" id="scada-last-ts">—</span>
@@ -2045,24 +2045,47 @@
                 </div>
 
                 <!-- RTU1 slave card -->
-                <div class="scada-iec-node-card" id="scada-iec-rtu-card">
-                    <div class="scada-iec-node-header">
-                        <span class="scada-iec-dot" id="scada-dot-rtu"></span>
-                        <span class="scada-iec-node-name">RTU1 Slave</span>
+                <div class="scada-iec-rtus">
+                    <div class="scada-iec-node-card" id="scada-iec-rtu-card">
+                        <div class="scada-iec-node-header">
+                            <span class="scada-iec-dot" id="scada-dot-rtu"></span>
+                            <span class="scada-iec-node-name">RTU1 Slave</span>
+                        </div>
+                        <div class="scada-iec-node-ip">192.168.200.20/29</div>
+                        <div class="scada-iec-stats">
+                            <div class="scada-iec-stat">
+                                <span class="scada-iec-stat-val scada-val-kv" id="scada-meas-val">—</span>
+                                <span class="scada-iec-stat-lbl">kV (IOA 4001)</span>
+                            </div>
+                            <div class="scada-iec-stat">
+                                <span class="scada-iec-stat-val" id="scada-breaker">—</span>
+                                <span class="scada-iec-stat-lbl">breaker (IOA 1001)</span>
+                            </div>
+                            <div class="scada-iec-stat">
+                                <span class="scada-iec-stat-val" id="scada-send-seq">—</span>
+                                <span class="scada-iec-stat-lbl">send seq</span>
+                            </div>
+                        </div>
                     </div>
-                    <div class="scada-iec-node-ip">192.168.200.20/29</div>
-                    <div class="scada-iec-stats">
-                        <div class="scada-iec-stat">
-                            <span class="scada-iec-stat-val scada-val-kv" id="scada-meas-val">—</span>
-                            <span class="scada-iec-stat-lbl">kV (IOA 4001)</span>
+                    <div class="scada-iec-node-card" id="scada-iec-rtu-card-2">
+                        <div class="scada-iec-node-header">
+                            <span class="scada-iec-dot" id="scada-dot-rtu-2"></span>
+                            <span class="scada-iec-node-name">RTU2 Slave</span>
                         </div>
-                        <div class="scada-iec-stat">
-                            <span class="scada-iec-stat-val" id="scada-send-seq">—</span>
-                            <span class="scada-iec-stat-lbl">send seq</span>
-                        </div>
-                        <div class="scada-iec-stat">
-                            <span class="scada-iec-stat-val" id="scada-quality">—</span>
-                            <span class="scada-iec-stat-lbl">quality</span>
+                        <div class="scada-iec-node-ip">192.168.200.10/29</div>
+                        <div class="scada-iec-stats">
+                            <div class="scada-iec-stat">
+                                <span class="scada-iec-stat-val scada-val-kv" id="scada-meas-val-2">—</span>
+                                <span class="scada-iec-stat-lbl">kV (IOA 4001)</span>
+                            </div>
+                            <div class="scada-iec-stat">
+                                <span class="scada-iec-stat-val" id="scada-breaker-2">—</span>
+                                <span class="scada-iec-stat-lbl">breaker (IOA 1001)</span>
+                            </div>
+                            <div class="scada-iec-stat">
+                                <span class="scada-iec-stat-val" id="scada-send-seq-2">—</span>
+                                <span class="scada-iec-stat-lbl">send seq</span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -2084,16 +2107,19 @@
                     seconds, not milliseconds.
                 </p>
                 <p>
-                    The SCADA master (<code>192.168.200.1/29</code>) maintains a persistent TCP session to RTU1
-                    (<code>192.168.200.20/29</code>) via the MPLS L3VPN:
-                    <em>SCADA:eth1 → dc1 → SR1-ACC1 → ACCESS1-1 → RTU1:eth2</em> (primary), with
-                    automatic application-level failover to eth2&nbsp;→&nbsp;dc2 if the primary link fails.
+                    The SCADA master (<code>192.168.200.1/29</code>) keeps one persistent TCP session per RTU over the
+                    MPLS L3VPN, RTU1 (<code>192.168.200.20/29</code>) behind ACCESS1-1 and RTU2
+                    (<code>192.168.200.10/29</code>) behind ACCESS1-3. Both leave from
+                    <em>SCADA:eth1 → dc1</em> (primary), with automatic application-level failover to
+                    eth2&nbsp;→&nbsp;dc2 if the primary link fails. If a single RTU goes down the link does not move.
                     Failover is driven by a <strong>TESTFR keepalive timeout</strong> (T3&nbsp;=&nbsp;20&nbsp;s,
                     T1&nbsp;=&nbsp;15&nbsp;s); the service IP migrates between NICs via gratuitous&nbsp;ARP.
                 </p>
                 <p>
-                    RTU1 publishes spontaneous <strong>M_ME_TF_1</strong> (type&nbsp;36) frames every second:
-                    a simulated 132&nbsp;kV grid voltage at IOA&nbsp;4001 with a CP56Time2a millisecond timestamp.
+                    Each RTU publishes a spontaneous <strong>M_ME_TF_1</strong> (type&nbsp;36) frame every second:
+                    a simulated grid voltage at IOA&nbsp;4001 with a CP56Time2a millisecond timestamp, about 132&nbsp;kV
+                    with the breaker closed and 0 with the breaker open. The breaker state is the single point at
+                    IOA&nbsp;1001 (<strong>M_SP_NA_1</strong>); the open and close command is IOA&nbsp;2001.
                     The SCADA master acknowledges with S-frames every 8 I-frames (k&nbsp;=&nbsp;8 window).
                 </p>
             </div>

@@ -517,13 +517,13 @@ const MS = LANG === 'en'
       none: 'no services', viaLsp: 'PCE LSP', viaIgp: 'SR-ISIS · IGP path', active: 'LSP active', noLsp: 'LSP missing', unknown: 'PCE not running', est: '(estimated)', live: '● LIVE', part: '◐ PCE NOT RUNNING',
       hint: 'select a router or a service on the page · Esc = clear · type help', derived: 'DERIVED', endpoint: 'endpoint', transit: 'transit', adj: 'ISIS adjacencies (from the TED)', using: 'Services using this router', noTed: 'TED not available: PCE not running',
       lg: { net: 'Network', link: 'link', thick: 'thick = 10 Gbps, thin = 1 Gbps', bk: 'SCADA backup uplink', svc: 'Services', key: 'Key', lsp: 'over PCE LSPs (arrows = direction)', igp: 'over SR-ISIS (estimated IGP path)', draft: 'service being created (preview)' },
-      sc: { center: 'Control centre', uplink: 'Active uplink', sess: 'IEC 104 session', path: 'Path to', up: 'active', down: 'down', stale: 'no recent data', off: 'SCADA not reachable', na: 'n/a', cols: ['RTU', 'Type', 'State', 'Last measurement'],
+      sc: { center: 'Control centre', uplink: 'Active uplink', sess: 'IEC 104 session', path: 'Path to', up: 'active', down: 'down', stale: 'no recent data', off: 'SCADA not reachable', na: 'n/a', cols: ['RTU', 'Type', 'Session', 'Breaker', 'Last measurement'], sessN: 'IEC 104 sessions', count: (n, t) => `${n} of ${t} active`, brk: { closed: 'closed, live', open: 'open, isolated' },
         phys: 'Physical', virt: 'Virtual', cont: 'container', served: 'served', notServed: 'not served', noVprn: (v, n) => `VPRN ${v} is not configured on ${n}`, pend: 'set in .env, not applied yet: run ./lab.sh rtu', fo: 'after a failover', age: s => `${s} s ago`, unk: 'type unknown' } }
   : { up: 'up', down: 'giù', tiers: { core: 'Core', agg: 'Aggregazione', sub: 'Accesso', hosts: 'Apparati', scada: 'Supervisione' }, missing: 'assente dal TED', delay: 'ritardo', primary: 'primario', backup: 'backup',
       none: 'nessun servizio', viaLsp: 'LSP del PCE', viaIgp: 'SR-ISIS · percorso IGP', active: 'LSP attiva', noLsp: 'LSP assente', unknown: 'PCE non attivo', est: '(stimato)', live: '● LIVE', part: '◐ PCE NON ATTIVO',
       hint: 'seleziona un router o un servizio nella pagina · Esc = azzera · digita help', derived: 'DERIVATO', endpoint: 'endpoint', transit: 'transito', adj: 'Adiacenze ISIS (dal TED)', using: 'Servizi che usano il router', noTed: 'TED non disponibile: PCE non attivo',
       lg: { net: 'Rete', link: 'collegamento', thick: 'spesso = 10 Gbps, sottile = 1 Gbps', bk: 'uplink di backup dello SCADA', svc: 'Servizi', key: 'Segno', lsp: 'su LSP del PCE (frecce = verso)', igp: 'su SR-ISIS (percorso IGP stimato)', draft: 'servizio in creazione (anteprima)' },
-      sc: { center: 'Centro di controllo', uplink: 'Uplink attivo', sess: 'Sessione IEC 104', path: 'Percorso verso', up: 'attiva', down: 'giù', stale: 'nessun dato recente', off: 'SCADA non raggiungibile', na: 'n/d', cols: ['RTU', 'Tipo', 'Stato', 'Ultima misura'],
+      sc: { center: 'Centro di controllo', uplink: 'Uplink attivo', sess: 'Sessione IEC 104', path: 'Percorso verso', up: 'attiva', down: 'giù', stale: 'nessun dato recente', off: 'SCADA non raggiungibile', na: 'n/d', cols: ['RTU', 'Tipo', 'Sessione', 'Quadro', 'Ultima misura'], sessN: 'Sessioni IEC 104', count: (n, t) => `${n} su ${t} attive`, brk: { closed: 'chiuso, in tensione', open: 'aperto, sezionato' },
         phys: 'Fisica', virt: 'Virtuale', cont: 'container', served: 'servita', notServed: 'non servita', noVprn: (v, n) => `la VPRN ${v} non è configurata su ${n}`, pend: 'impostata in .env ma non ancora applicata: lancia ./lab.sh rtu', fo: 'dopo un failover', age: s => `${s} s fa`, unk: 'tipo sconosciuto' } };
 
 const SC = () => TOPO && TOPO.scada || null;
@@ -563,6 +563,7 @@ function scadaModel(geo) {
   const uplink = (st && c.uplinks.find(u => u.hostIf === st.activeIface)) || c.uplinks[0];
   const mode = MAP.rtu1 && MAP.rtu1.detected ? MAP.rtu1 : null;
   const rtus = c.rtus.map(r => ({ ...r, phys: r.physical && mode ? mode.mode === 'fisica' : r.physical ? null : false, pend: !!(r.physical && mode && mode.configured !== mode.mode),
+    ses: st && r.served ? (st.rtus || []).find(x => x.name ? x.name === r.host : x.ip === r.ip.split('/')[0]) || null : null,
     hops: r.served ? TopoMap.igpPath(geo, uplink.node, r.node) : [] }));
   const nodes = new Set([uplink.node]); for (const r of rtus) r.hops.forEach(h => nodes.add(h));
   return { c, st, up: !!(st && st.sessionUp), uplink, first: uplink === c.uplinks[0], rtus, nodes, ends: new Set([...c.uplinks.map(u => u.node), ...rtus.filter(r => r.served).map(r => r.node)]) };
@@ -593,7 +594,7 @@ function drawMap(M) {
     else if (P.dirs[0]) tracks.push({ hops: P.dirs[0].hops, color: svcColor(s), k, style: 'igp', key: s.name, title: `${s.name}\n${P.dirs[0].hops.join(' → ')} ${MS.est}` });
   }
   const withScada = scada && SHOW.scada && !MAP.draft, sk = M.scadaOn ? 1 : .22;
-  if (withScada) for (const r of scada.rtus) if (r.hops.length) tracks.push({ hops: r.hops, color: SCOL, k: sk, style: 'igp', live: scada.up, key: SCADA_ID, title: `SCADA → ${r.host}\n${r.hops.join(' → ')} ${MS.est}` });
+  if (withScada) for (const r of scada.rtus) if (r.hops.length) tracks.push({ hops: r.hops, color: SCOL, k: sk, style: 'igp', live: !!(r.ses && r.ses.sessionUp), key: SCADA_ID, title: `SCADA → ${r.host}\n${r.hops.join(' → ')} ${MS.est}` });
   let under = '', over = '', before = '', top = '';
   tracks.forEach((t, i) => {
     const r = TopoMap.path(geo, t.hops, { ...t, offset: (i - (tracks.length - 1) / 2) * 8, selected: M.focused && t.k === 1, hit: { attr: `data-svc="${esc(t.key)}"`, title: t.title } });
@@ -606,7 +607,7 @@ function drawMap(M) {
     for (const r of scada.rtus) {
       const site = SITES[r.node]; if (!r.hops.length || !site) continue;
       const [x, y] = TOPO.map[r.node], hx = site.hostPos[0], hy = site.hostPos[1];
-      before += `<line class="${cls}" x1="${x + 9}" y1="${y + NR}" x2="${hx + 9}" y2="${hy - HQ}" stroke="${SCOL}" stroke-width="3" opacity="${sk}"/>`;
+      before += `<line class="igp${r.ses && r.ses.sessionUp ? ' live' : ''}" x1="${x + 9}" y1="${y + NR}" x2="${hx + 9}" y2="${hy - HQ}" stroke="${SCOL}" stroke-width="3" opacity="${sk}"/>`;
     }
   }
   // etichette accanto agli RTU: sotto-interfaccia di ogni servizio L2, e lo SCADA dalla stessa parte
@@ -662,22 +663,25 @@ const rtuType = r => r.phys == null ? MS.sc.unk : r.phys ? `${MS.sc.phys} · ${r
 function drawScada(M) {
   const m = M.scada, s = MS.sc; if (!m) { $('h-scada').closest('section').hidden = true; return; }
   const { c, st, up, uplink } = m;
-  const state = !MAP.scada ? s.na : !st ? s.off : up ? s.up : st.stale ? s.stale : s.down;
+  const served = m.rtus.filter(r => r.served), nUp = served.filter(r => r.ses && r.ses.sessionUp).length, all = nUp === served.length;
+  const stateOf = x => !MAP.scada ? s.na : !st ? s.off : x && x.sessionUp ? s.up : x && x.stale ? s.stale : s.down;
+  const state = !MAP.scada ? s.na : !st ? s.off : served.length < 2 ? stateOf(served[0] && served[0].ses) : s.count(nUp, served.length);
+  const age = x => x.ageSec != null ? s.age(x.ageSec) : x.lastTs || '';
   $('scadaSub').textContent = `VPRN ${c.vprn} · IEC 60870-5-104`;
-  const served = m.rtus.filter(r => r.served), age = st && st.ageSec != null ? s.age(st.ageSec) : st && st.lastTs || '';
   $('scadaKv').innerHTML = [
     [s.center, `${esc(c.host)} · ${esc(c.ip)}`],
-    [s.sess, `<span class="tag ${up ? 'up' : MAP.scada ? 'down' : ''}">${esc(state)}</span> TCP/${c.port}`],
+    [served.length < 2 ? s.sess : s.sessN, `<span class="tag ${all && up ? 'up' : MAP.scada ? 'down' : ''}">${esc(state)}</span> TCP/${c.port}`],
     [s.uplink, st ? `${esc(uplink.hostIf)} → ${esc(uplink.node)} (${m.first ? MS.primary : MS.backup})${st.failedOver && !m.first ? ' · ' + s.fo : ''}` : s.na],
     ...served.map(r => [s.path + ' ' + esc(r.host), r.hops.length ? `${esc(r.hops.join(' → '))} ${MS.est}` : s.na]),
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('scadaRtus').innerHTML = `<table><thead><tr>${s.cols.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${m.rtus.map(r => `<tr>
       <td class="name">${esc(r.host)}<span class="sub mono nw">${esc(r.ip)}</span><span class="sub mono nw">${esc(r.node)} ${esc(r.port)}</span></td>
       <td><span class="tag ${r.phys ? 'phys' : ''}">${esc(rtuType(r).split(' · ')[0])}</span><span class="sub nw">${esc(r.phys == null ? '' : r.phys ? r.physical : s.cont)}</span>${r.pend ? `<span class="sub">${esc(s.pend)}</span>` : ''}</td>
-      <td>${r.served ? `<span class="tag ${up ? 'up' : MAP.scada ? 'down' : ''}">${esc(state)}</span>` : `<span class="tag">${s.notServed}</span><span class="sub">${esc(s.noVprn(c.vprn, r.node))}</span>`}</td>
-      <td class="mono nw">${r.served && st && st.lastVal != null ? `${st.lastVal.toFixed(2)}${st.lastIoa === 4001 ? ' kV' : ''}<span class="sub mono">IOA ${st.lastIoa} · ${esc(age)}</span>` : '—'}</td></tr>`).join('')}</tbody></table>`;
+      <td>${r.served ? `<span class="tag ${r.ses && r.ses.sessionUp ? 'up' : MAP.scada ? 'down' : ''}">${esc(stateOf(r.ses))}</span>` : `<span class="tag">${s.notServed}</span><span class="sub">${esc(s.noVprn(c.vprn, r.node))}</span>`}</td>
+      <td class="nw">${r.ses && r.ses.sessionUp && r.ses.breaker ? esc(s.brk[r.ses.breaker]) : '—'}</td>
+      <td class="mono nw">${r.ses && r.ses.lastVal != null ? `${r.ses.lastVal.toFixed(2)}${r.ses.lastIoa === 4001 ? ' kV' : ''}<span class="sub mono">IOA ${r.ses.lastIoa} · ${esc(age(r.ses))}</span>` : '—'}</td></tr>`).join('')}</tbody></table>`;
   $('b-scada').setAttribute('aria-pressed', String(M.onScada)); $('b-scada').classList.toggle('primary', M.onScada);
-  const e = $('s-scada'); e.textContent = state; e.className = 'v ' + (up ? 'ok' : MAP.scada ? 'bad' : '');
+  const e = $('s-scada'); e.textContent = state; e.className = 'v ' + (up && all ? 'ok' : MAP.scada ? 'bad' : '');
   const r1 = m.rtus.find(r => r.physical); $('s-rtu').textContent = r1 ? (r1.phys == null ? '—' : r1.phys ? s.phys : s.virt) : '—';
 }
 $('b-scada').onclick = () => { if (!SHOW.scada) SHOW.scada = true; selectSvc(SCADA_ID); };

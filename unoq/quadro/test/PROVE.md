@@ -27,6 +27,20 @@ Apre e chiude la linea via Wi‑Fi e attraverso il lab, con e senza selezione, c
 rimette la linea com'era. Con `--wifi` prova solo la scheda, anche a lab spento. `PAUSA=5` davanti al comando lascia
 più tempo per guardare le luci.
 
+## RTU2 (container)
+
+La RTU2 usa lo stesso programma della scheda, senza LED né OLED. Si comanda solo attraverso il lab, con `--rtu2`:
+
+```bash
+bash unoq/quadro/quadro.sh chiudi --rtu2
+```
+
+La prova automatica è `bash unoq/quadro/test/prova-rtu.sh --rtu2`. Il risultato si vede nella dashboard, riquadro
+SCADA, scheda "RTU2 Slave".
+
+Su un lab già acceso prima di questa versione il servizio si attiva, nel devcontainer, con
+`node SMART-GRID-DEMO/scripts/attiva-rtu2.js applica` (`prova` controlla soltanto). Dai deploy successivi c'è da solo.
+
 ## B. Prove a vista (non interrompono nulla)
 
 LED 7 verde fisso in tutte. La dashboard è su http://127.0.0.1:3000/sinottico.html.

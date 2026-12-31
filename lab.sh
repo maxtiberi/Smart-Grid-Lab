@@ -137,7 +137,7 @@ fix_hosts() {
     local node need pat missing P
     for node in RTU1 RTU2 SCADA; do
         running "$node" || { warn "$node is not running"; continue; }
-        case "$node" in SCADA) need="scada_server";; *) need="tpt-daemon rtu_responder";; esac
+        case "$node" in SCADA) need="scada_server";; RTU2) need="tpt-daemon rtu_quadro";; *) need="tpt-daemon rtu_responder";; esac
         [[ "$node" == RTU1 && "$RTU1_MODE" == fisica ]] && need="tpt-daemon"   # IEC 104 served by the UNO Q
         missing=""
         P="$(procs "$node")"; for pat in $need; do grep -q -- "$pat" <<<"$P" || missing="$missing $pat"; done
@@ -391,7 +391,7 @@ page_body() {   # page_body index
         h2 "Topology"; topo_base
         h2 "What gets started"
         item "7 routers: dc1, dc2 (core), SR1-ACC1, SR1-ACC2 (aggregation), ACCESS1-1/2/3 (access)"
-        item "RTU1 and RTU2: GOOSE teleprotection daemon (VPLS 100) and IEC 104 responder; SCADA master on dc1/dc2 (VPRN 200)"
+        item "RTU1 and RTU2: GOOSE teleprotection daemon (VPLS 100) and IEC 104 server; SCADA master on dc1/dc2, one session per RTU (VPRN 200)"
         item "Telemetry: gnmic → Prometheus → Grafana, plus gnmi-relay"
         item "Dashboard (port 3000) and Agentic IP Lab with the project home (port 3100), via the smartgrid service"
         h2 "Afterwards"

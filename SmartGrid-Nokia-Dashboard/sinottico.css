@@ -1264,6 +1264,7 @@ body.board {
     font: 700 13.5px/1 var(--font-data);
 }
 .board .scada-iec-session-badge.up { background: var(--green); color: #fff; }
+.board .scada-iec-session-badge.partial,
 .board .scada-iec-session-badge.failover { background: var(--amber); color: var(--n-11); }
 
 /* RTU and SCADA modules: same construction as the plant modules */
